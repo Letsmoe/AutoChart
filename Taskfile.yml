@@ -1,0 +1,101 @@
+version: "3"
+
+vars:
+  ndkPath:
+    sh: echo "${ANDROID_NDK_HOME:-$HOME/Android/Sdk/ndk/29.0.14206865}"
+  jobs: 8
+
+tasks:
+  deps:
+    desc: Fetch pinned third-party sources, QPM, the QPM packages and the model
+    cmds:
+      - ./scripts/fetch-deps.sh
+      - ./scripts/fetch-model.sh
+      - ./scripts/qpm.sh restore
+      - echo "{{.ndkPath}}" > ndkpath.txt
+
+  deps:host:
+    desc: Fetch only what the PC tests need
+    cmds:
+      - ./scripts/fetch-deps.sh
+      - ./scripts/fetch-model.sh
+
+  model:
+    desc: Fetch the released model, or take over another one from the folder MODEL_EXPORT_DIR
+    cmds:
+      - ./scripts/fetch-model.sh
+
+  build:
+    desc: Build the arm64 mod library
+    cmds:
+      - cmake -S . -B build/android -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
+      - cmake --build build/android -j {{.jobs}}
+
+  build:host:
+    desc: Build the plain C++ parts for this PC (tests and command line tool)
+    cmds:
+      - cmake -S tests -B build/host -G Ninja -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+      - cmake --build build/host -j {{.jobs}}
+
+  test:
+    desc: PC tests and validation of a generated level
+    deps: [build:host]
+    cmds:
+      - ./build/host/autochart_tests
+      - >
+        ./build/host/autochart_cli generate --song build/test-work/click.egg --difficulty Expert
+        --out build/test-work/validated-level
+      - DENO_DIR="{{.ROOT_DIR}}/.tools/deno" deno run -c tests/deno.json -A tests/validate_level.ts build/test-work/validated-level
+
+  format:
+    desc: Format every file
+    cmds:
+      - ./scripts/lint.sh format --fix
+
+  lint:
+    desc: Check formatting and style
+    deps: [build:host]
+    cmds:
+      - ./scripts/lint.sh format
+      - ./scripts/lint.sh scripts
+      - ./scripts/lint.sh core
+
+  lint:game:
+    desc: Check the style of the game side, which needs the arm64 build
+    deps: [build]
+    cmds:
+      - ./scripts/lint.sh game
+
+  package:model:
+    desc: Pack the model for a release
+    cmds:
+      - python3 -I scripts/package_model.py
+
+  package:
+    desc: Build AutoChart.qmod and check it
+    deps: [build]
+    cmds:
+      - python3 -I scripts/package.py
+      - python3 -I scripts/verify_qmod.py AutoChart.qmod
+
+  install:
+    desc: "Push the mod to a modded Quest: task install SERIAL=<serial>"
+    requires:
+      vars: [SERIAL]
+    cmds:
+      - ./scripts/install.sh "{{.SERIAL}}"
+
+  mirror:
+    desc: "Show the headset's view in a window: task mirror SERIAL=<serial>"
+    requires:
+      vars: [SERIAL]
+    cmds:
+      - ./scripts/mirror.sh "{{.SERIAL}}"
+
+  logs:
+    desc: "Follow the mod's log: task logs SERIAL=<serial> (add -- --pull to copy logs)"
+    requires:
+      vars: [SERIAL]
+    interactive: true
+    cmds:
+      - ./scripts/logs.sh "{{.SERIAL}}" {{.CLI_ARGS}}

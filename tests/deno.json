@@ -1,0 +1,6 @@
+{
+  "imports": {
+    "valibot": "jsr:@valibot/valibot@1.6.0",
+    "ajv": "npm:ajv@8.17.1"
+  }
+}

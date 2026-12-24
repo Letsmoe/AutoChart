@@ -1,0 +1,6 @@
+line-length = 140
+
+[lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF", "C90"]
+# Conditional expressions are not used in this project.
+ignore = ["SIM108"]

@@ -1,0 +1,36 @@
+Checks: >
+    -*,
+    bugprone-*,
+    -bugprone-easily-swappable-parameters,
+    -bugprone-narrowing-conversions,
+    -bugprone-signed-bitwise,
+    -bugprone-implicit-widening-of-multiplication-result,
+    -bugprone-throwing-static-initialization,
+    -bugprone-unchecked-optional-access,
+    modernize-use-nullptr,
+    modernize-use-override,
+    modernize-use-using,
+    performance-*,
+    -performance-enum-size,
+    -performance-faster-string-find,
+    -performance-inefficient-string-concatenation,
+    -performance-inefficient-vector-operation,
+    -performance-no-automatic-move,
+    -performance-prefer-single-char-overloads,
+    readability-avoid-nested-conditional-operator,
+    readability-braces-around-statements,
+    readability-function-size,
+    readability-identifier-naming
+WarningsAsErrors: "*"
+CheckOptions:
+    readability-function-size.LineThreshold: 60
+    readability-function-size.NestingThreshold: 3
+    readability-identifier-naming.ClassCase: CamelCase
+    readability-identifier-naming.EnumCase: CamelCase
+    readability-identifier-naming.EnumConstantCase: CamelCase
+    readability-identifier-naming.FunctionCase: camelBack
+    readability-identifier-naming.VariableCase: camelBack
+    readability-identifier-naming.ParameterCase: camelBack
+    readability-identifier-naming.MemberCase: camelBack
+HeaderFilterRegex: "(core|include|tools|tests)/.*"
+ExcludeHeaderFilterRegex: '(extern|\.tools)/.*'

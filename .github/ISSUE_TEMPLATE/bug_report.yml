@@ -1,0 +1,28 @@
+name: Bug report
+description: Something does not work
+labels: [bug]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can it be repeated?
+      description: Name the song if it only happens with one.
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      placeholder: AutoChart 0.1.0, Beat Saber 1.45.3_30054, Quest 3
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: The file /sdcard/ModData/com.beatgames.beatsaber/logs2/AutoChart.log on the headset. It names your songs; remove what you do not want to show.
+      render: text

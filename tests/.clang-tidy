@@ -1,0 +1,7 @@
+# Tests check long lists of cases in one function, with fixed random numbers.
+InheritParentConfig: true
+Checks: >
+    -bugprone-float-loop-counter,
+    -bugprone-implicit-widening-of-multiplication-result,
+    -bugprone-random-generator-seed,
+    -readability-function-size

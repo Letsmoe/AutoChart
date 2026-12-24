@@ -1,0 +1,48 @@
+{
+  "_QPVersion": "0.1.1",
+  "name": "AutoChart",
+  "id": "autochart",
+  "author": "Letsmoe",
+  "version": "${version}",
+  "modloader": "Scotland2",
+  "packageId": "com.beatgames.beatsaber",
+  "packageVersion": "1.45.3_30054",
+  "description": "Turns the songs on the headset, and songs searched on YouTube Music, into levels.",
+  "coverImage": "cover.png",
+  "dependencies": [
+    {
+      "id": "paper2_scotland2",
+      "version": "^4.8.0",
+      "downloadIfMissing": "https://github.com/Fernthedev/paperlog/releases/download/v4.8.0/paper2_scotland2.qmod"
+    },
+    {
+      "id": "beatsaber-hook",
+      "version": "^9.4.3",
+      "downloadIfMissing": "https://github.com/QuestPackageManager/beatsaber-hook/releases/download/v9.5.3/beatsaber-hook.qmod"
+    },
+    {
+      "id": "flamingo",
+      "version": "^1.3.1",
+      "downloadIfMissing": "https://github.com/QuestPackageManager/Flamingo/releases/download/v1.3.1/flamingo.qmod"
+    },
+    {
+      "id": "custom-types",
+      "version": "^0.21.2",
+      "downloadIfMissing": "https://github.com/QuestPackageManager/Il2CppQuestTypePatching/releases/download/v0.21.2/CustomTypes.qmod"
+    },
+    {
+      "id": "bsml",
+      "version": "^0.6.5",
+      "downloadIfMissing": "https://github.com/bsq-ports/Quest-BSML/releases/download/v0.6.5/BSML.qmod"
+    },
+    {
+      "id": "songcore",
+      "version": "^1.3.5",
+      "downloadIfMissing": "https://github.com/raineaeternal/Quest-SongCore/releases/download/v1.3.5/SongCore.qmod"
+    }
+  ],
+  "modFiles": [],
+  "lateModFiles": ["libautochart.so"],
+  "libraryFiles": ["libonnxruntime.so"],
+  "fileCopies": []
+}

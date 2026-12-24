@@ -1,0 +1,6 @@
+# The game's callbacks and the modloader's entry points are declared noexcept, and late_load is the modloader's name.
+InheritParentConfig: true
+Checks: >
+    -bugprone-exception-escape
+CheckOptions:
+    readability-identifier-naming.FunctionIgnoredRegexp: "late_load"

@@ -1,0 +1,10 @@
+.tools/
+.task/
+build/
+data/
+extern/
+logs/
+models/
+mod.json
+qpm.shared.json
+tests/deno.lock
