@@ -267,6 +267,42 @@ TEST(aSeedKeepsTheNotesWhenOtherThingsChange) {
     CHECK(notesWith("", 1000) != notes);
 }
 
+TEST(aContinuationOnlyWritesItsSpan) {
+    const CancellationToken cancellation;
+    GenerationContext context{cancellation, ignoreProgress, {}};
+    const std::unique_ptr<ChartModel> model = loadChartModel({"models/beat-saber", true, 2});
+    const Manifest manifest = readManifest("models/beat-saber/manifest.json");
+    const DifficultySpec& spec = manifest.difficulties[static_cast<std::size_t>(Difficulty::Expert)];
+    const StereoAudio audio = clickTrack(40, 44100);
+    const std::vector<Instant> before = model->generate(audio, {{Difficulty::Expert}, {}, 7, {}}, context).charts.front().instants;
+
+    // Both ends lie inside a window.
+    constexpr int firstFrame = 1100;
+    constexpr int endFrame = 2700;
+    const auto isInside = [](const Instant& instant) { return instant.frame >= firstFrame && instant.frame < endFrame; };
+    std::vector<Instant> given = before;
+    std::erase_if(given, isInside);
+    ChartRequest request{{Difficulty::Expert}, {}, 1000, Continuation{given, firstFrame, endFrame, given, {}}};
+    std::vector<Instant> after = model->generate(audio, request, context).charts.front().instants;
+
+    const auto writtenCount = std::ranges::count_if(after, isInside);
+    CHECK(writtenCount > 10 && after != before);
+    PlayabilityMask mask(spec.playability);
+    for (const Instant& instant : after) {
+        const double seconds = instant.frame / 100.0;
+        CHECK(!instant.left || instant.left->direction == Any || mask.allows(Hand::Left, *instant.left, seconds, std::nullopt));
+        CHECK(!instant.right || instant.right->direction == Any || mask.allows(Hand::Right, *instant.right, seconds, std::nullopt));
+        if (instant.left) {
+            mask.record(Hand::Left, *instant.left, seconds);
+        }
+        if (instant.right) {
+            mask.record(Hand::Right, *instant.right, seconds);
+        }
+    }
+    std::erase_if(after, isInside);
+    CHECK(after == given);
+}
+
 TEST(theManifestsSlotsAreThoseTheWriterReads) {
     const Manifest manifest = readManifest("models/beat-saber/manifest.json");
     for (const EventSpec& spec : {manifest.lights, manifest.extras}) {

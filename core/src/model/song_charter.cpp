@@ -52,7 +52,8 @@ struct DifficultyPart {
 
 DifficultyPart chartDifficulty(const SongFeatures& features, Difficulty difficulty, const ChartRequest& request, LoadedModel& model,
                                GenerationContext& context) {
-    ChartedSong song = chartSong(features, difficulty, model.manifest, model.notes, context, seedFor(request, difficulty, Drawing::Notes));
+    ChartedSong song = chartSong(features, difficulty, model.manifest, model.notes, context, seedFor(request, difficulty, Drawing::Notes),
+                                 request.continuation);
     const ExtraSwitches switches = bothOn(request.extras, model.manifest.difficulties[static_cast<std::size_t>(difficulty)].extras);
     if (switches.arcs || switches.chains || switches.bombs || switches.walls) {
         const Stopwatch stopwatch(context.timings.extrasSeconds);

@@ -16,7 +16,7 @@ std::span<const float> scoresOfHand(std::span<const float> scores, Hand hand) {
 
 }
 
-NoteSampler::NoteSampler(const SamplingSpec& spec, unsigned seed) : spec(spec), random(seed) {}
+NoteSampler::NoteSampler(const SamplingSpec& spec, unsigned seed, const NoteStyle& style) : spec(spec), random(seed), style(style) {}
 
 std::optional<Note> NoteSampler::sample(std::span<const float> scores, const HandChoice& choice, const PlayabilityMask& mask) {
     const std::span<const float> handScores = scoresOfHand(scores, choice.hand);
@@ -24,7 +24,7 @@ std::optional<Note> NoteSampler::sample(std::span<const float> scores, const Han
     std::vector<float> candidateScores;
     if (choice.mayRest) {
         candidates.push_back(std::nullopt);
-        candidateScores.push_back(handScores[0]);
+        candidateScores.push_back(handScores[0] + style.lean(choice.hand, std::nullopt));
     }
     for (std::size_t index = 1; index < handScores.size(); index++) {
         const Note note = noteFromIndex(static_cast<int>(index) - 1);
@@ -33,13 +33,13 @@ std::optional<Note> NoteSampler::sample(std::span<const float> scores, const Han
         }
         if (mask.allows(choice.hand, note, choice.timeSeconds, choice.otherHandNote)) {
             candidates.push_back(note);
-            candidateScores.push_back(handScores[index]);
+            candidateScores.push_back(handScores[index] + style.lean(choice.hand, note));
         }
     }
     if (candidates.empty()) {
-        return counted(mask.fallbackNote(choice.hand, choice.timeSeconds, choice.otherHandNote));
+        return counted(choice.hand, mask.fallbackNote(choice.hand, choice.timeSeconds, choice.otherHandNote));
     }
-    return counted(candidates[drawIndex(candidateScores)]);
+    return counted(choice.hand, candidates[drawIndex(candidateScores)]);
 }
 
 // The first dots are always allowed, or a chart could not begin with one.
@@ -48,7 +48,8 @@ bool NoteSampler::mayAddDot() const {
     return dotCount < freeDots + spec.maxDotShare * noteCount;
 }
 
-std::optional<Note> NoteSampler::counted(const std::optional<Note>& note) {
+std::optional<Note> NoteSampler::counted(Hand hand, const std::optional<Note>& note) {
+    style.record(hand, note);
     if (note) {
         noteCount++;
         dotCount += note->direction == Any;

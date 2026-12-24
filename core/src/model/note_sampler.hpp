@@ -2,6 +2,7 @@
 
 #include "autochart/chart.hpp"
 #include "autochart/playability.hpp"
+#include "model/note_style.hpp"
 
 #include <optional>
 #include <random>
@@ -27,7 +28,7 @@ struct SamplingSpec {
 // Draws one chart's notes from the decoder's scores, leaving out notes that are not playable.
 class NoteSampler {
 public:
-    NoteSampler(const SamplingSpec& spec, unsigned seed);
+    NoteSampler(const SamplingSpec& spec, unsigned seed, const NoteStyle& style = {});
 
     // The scores of both hands, each "no note" and then every note by its index. None when the hand rests.
     std::optional<Note> sample(std::span<const float> scores, const HandChoice& choice, const PlayabilityMask& mask);
@@ -36,10 +37,11 @@ private:
     std::size_t drawIndex(const std::vector<float>& scores);
 
     bool mayAddDot() const;
-    std::optional<Note> counted(const std::optional<Note>& note);
+    std::optional<Note> counted(Hand hand, const std::optional<Note>& note);
 
     SamplingSpec spec;
     std::mt19937 random;
+    NoteStyle style;
     int noteCount = 0;
     int dotCount = 0;
 };

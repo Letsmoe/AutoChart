@@ -4,21 +4,48 @@
 #include "model/stopwatch.hpp"
 
 #include <algorithm>
+#include <span>
 
 namespace autochart {
 namespace {
 
+// Examples may ask for this much fewer or more notes than the difficulty has.
+constexpr double sparsestShare = 0.5;
+constexpr double densestShare = 1.5;
+
+std::optional<Note>& noteOf(Instant& instant, Hand hand) {
+    if (hand == Hand::Left) {
+        return instant.left;
+    }
+    return instant.right;
+}
+
+const std::optional<Note>& noteOf(const Instant& instant, Hand hand) {
+    if (hand == Hand::Left) {
+        return instant.left;
+    }
+    return instant.right;
+}
+
+Continuation wholeSong(int frameCount) {
+    return Continuation{.given = {}, .firstFrame = 0, .endFrame = frameCount, .examples = {}, .instantsPerSecond = {}};
+}
+
 class SongCharter {
 public:
     SongCharter(const SongFeatures& features, Difficulty difficulty, const Manifest& manifest, OnnxGraphs& graphs,
-                GenerationContext& context, unsigned seed)
+                GenerationContext& context, unsigned seed, const Continuation& part)
         : features(features),
           difficulty(difficulty),
           manifest(manifest),
           spec(manifest.difficulties[static_cast<std::size_t>(difficulty)]),
           graphs(graphs),
           context(context),
-          sampler(manifest.sampling, seed),
+          part(part),
+          upcoming(this->part.given),
+          instantsPerSecond(std::clamp(part.instantsPerSecond.value_or(spec.instantsPerSecond), sparsestShare * spec.instantsPerSecond,
+                                       densestShare * spec.instantsPerSecond)),
+          sampler(manifest.sampling, seed, NoteStyle(part.examples)),
           mask(spec.playability),
           chart{.instants = {}, .onsetProbabilities = {}, .beatProbabilities = {}, .framesPerSecond = manifest.audio.framesPerSecond} {}
 
@@ -37,11 +64,67 @@ private:
         appendWindowFrames(chart.onsetProbabilities, window.onsetProbabilities, windowStart);
         appendWindowFrames(chart.beatProbabilities, window.beatProbabilities, windowStart);
 
+        const int windowEnd = windowStart + manifest.windows.windowFrames;
+        keepGiven(std::min(part.firstFrame, windowEnd));
         const std::vector<int> frames = instantFrames(window, windowStart);
         if (!frames.empty()) {
             chooseNotes(window, windowStart, frames);
         }
+        if (windowEnd >= part.endFrame) {
+            leadToGiven(Hand::Left);
+            leadToGiven(Hand::Right);
+            keepGiven(windowEnd);
+        }
         memory.push_back(std::move(window.memory));
+    }
+
+    // Takes the given notes before the frame into the chart.
+    void keepGiven(int endFrame) {
+        while (!upcoming.empty() && upcoming.front().frame < endFrame) {
+            const Instant& instant = upcoming.front();
+            chart.instants.push_back(instant);
+            recordCuts(mask, instant);
+            upcoming = upcoming.subspan(1);
+        }
+    }
+
+    void recordCuts(PlayabilityMask& cuts, const Instant& instant) const {
+        for (Hand hand : {Hand::Left, Hand::Right}) {
+            if (noteOf(instant, hand)) {
+                cuts.record(hand, *noteOf(instant, hand), secondsAt(instant.frame));
+            }
+        }
+    }
+
+    // Drops the hand's last new notes as long as its next given one could not be cut after them.
+    void leadToGiven(Hand hand) {
+        const auto next = std::ranges::find_if(upcoming, [&](const Instant& instant) { return noteOf(instant, hand).has_value(); });
+        if (next == upcoming.end()) {
+            return;
+        }
+        const int nearFrame = next->frame - static_cast<int>(spec.playability.resetFreeSeconds * manifest.audio.framesPerSecond);
+        while (!isPlayableNow(hand, *next) && dropLastNew(hand, nearFrame)) {
+        }
+    }
+
+    bool isPlayableNow(Hand hand, const Instant& next) const {
+        PlayabilityMask cuts(spec.playability);
+        for (const Instant& instant : chart.instants) {
+            recordCuts(cuts, instant);
+        }
+        return cuts.allows(hand, *noteOf(next, hand), secondsAt(next.frame), std::nullopt);
+    }
+
+    // Whether there was one from the frame on.
+    bool dropLastNew(Hand hand, int fromFrame) {
+        const auto last = std::find_if(chart.instants.rbegin(), chart.instants.rend(),
+                                       [&](const Instant& instant) { return noteOf(instant, hand).has_value(); });
+        if (last == chart.instants.rend() || last->frame < std::max(fromFrame, part.firstFrame)) {
+            return false;
+        }
+        noteOf(*last, hand).reset();
+        std::erase_if(chart.instants, [](const Instant& instant) { return !instant.left && !instant.right; });
+        return true;
     }
 
     // Leaves out the margins and what lies behind the song's end.
@@ -54,7 +137,7 @@ private:
         const Stopwatch stopwatch(context.timings.encoderSeconds);
         const int margin = manifest.windows.marginFrames;
         std::vector<float> input = features.span(windowStart - margin, manifest.windows.windowFrames + 2 * margin);
-        return graphs.encode(input, features.bands(), static_cast<float>(spec.instantsPerSecond));
+        return graphs.encode(input, features.bands(), static_cast<float>(instantsPerSecond));
     }
 
     int songFramesFrom(int windowStart) const {
@@ -64,25 +147,45 @@ private:
     // Counted from the window start.
     std::vector<int> instantFrames(const EncodedWindow& window, int windowStart) const {
         InstantSelection selection{
-            .instantsPerSecond = spec.instantsPerSecond,
+            .instantsPerSecond = instantsPerSecond,
             .minSpacingFrames = spec.minSpacingFrames,
-            .firstFrame = std::max(0, manifest.leadInFrames - windowStart),
-            .endFrame = songFramesFrom(windowStart),
+            .firstFrame = std::max({0, manifest.leadInFrames - windowStart, part.firstFrame - windowStart}),
+            .endFrame = std::min(songFramesFrom(windowStart), part.endFrame - windowStart),
             .previousFrame = std::nullopt,
             .framesPerSecond = manifest.audio.framesPerSecond,
         };
         if (!chart.instants.empty()) {
             selection.previousFrame = chart.instants.back().frame - windowStart;
         }
+        if (!upcoming.empty()) {
+            selection.endFrame = std::min(selection.endFrame, upcoming.front().frame - spec.minSpacingFrames + 1 - windowStart);
+        }
         const OnsetWindow onsetWindow{manifest.windows.marginFrames, manifest.windows.windowFrames};
         return selectInstantFrames(onsetPeaks(window.onsetProbabilities, onsetWindow, manifest.onsetPeaks), selection, manifest.onsetPeaks);
     }
 
+    // The given notes that lie in the window before the new ones.
+    std::vector<int> tokensOfWindow(int windowStart) const {
+        std::vector<int> tokens;
+        for (const Instant& instant : chart.instants) {
+            if (instant.frame < windowStart) {
+                continue;
+            }
+            tokens.push_back(manifest.tokens.timeBase + instant.frame - windowStart);
+            tokens.push_back(handToken(manifest.tokens, Hand::Left, instant.left));
+            tokens.push_back(handToken(manifest.tokens, Hand::Right, instant.right));
+        }
+        return tokens;
+    }
+
     void chooseNotes(EncodedWindow& window, int windowStart, const std::vector<int>& frames) {
         const Stopwatch stopwatch(context.timings.decoderSeconds);
-        const int promptBudget = manifest.windows.maxSequenceTokens - tokensPerInstant * static_cast<int>(frames.size());
+        const std::vector<int> present = tokensOfWindow(windowStart);
+        const int promptBudget =
+            manifest.windows.maxSequenceTokens - tokensPerInstant * static_cast<int>(frames.size()) - static_cast<int>(present.size());
         // The sequence's tokens that the decoder has not read yet.
         std::vector<int> unread = promptTokens(manifest.tokens, chart.instants, windowStart, difficulty, promptBudget);
+        unread.insert(unread.end(), present.begin(), present.end());
         DecoderCache cache;
 
         for (int frame : frames) {
@@ -128,6 +231,10 @@ private:
     const DifficultySpec& spec;
     OnnxGraphs& graphs;
     GenerationContext& context;
+    Continuation part;
+    // The given notes that are not in the chart yet.
+    std::span<const Instant> upcoming;
+    double instantsPerSecond;
     NoteSampler sampler;
     PlayabilityMask mask;
     ModelChart chart;
@@ -137,8 +244,9 @@ private:
 }
 
 ChartedSong chartSong(const SongFeatures& features, Difficulty difficulty, const Manifest& manifest, OnnxGraphs& graphs,
-                      GenerationContext& context, unsigned seed) {
-    return SongCharter(features, difficulty, manifest, graphs, context, seed).run();
+                      GenerationContext& context, unsigned seed, const std::optional<Continuation>& continuation) {
+    const Continuation part = continuation.value_or(wholeSong(features.frameCount));
+    return SongCharter(features, difficulty, manifest, graphs, context, seed, part).run();
 }
 
 }

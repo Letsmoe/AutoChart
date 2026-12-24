@@ -325,6 +325,23 @@ TEST(dotsStayBelowTheirShare) {
     CHECK(dotCount >= 28 && dotCount <= 33);
 }
 
+TEST(notesLeanTowardsTheExamples) {
+    const PlayabilityMask mask(limits());
+    const std::vector<float> undecided(218, 0);
+    const std::vector<Instant> examples(50, Instant{.frame = 0, .left = Note{0, 2, Up}, .right = std::nullopt});
+    const auto countOf = [&](const NoteStyle& style) {
+        NoteSampler sampler({.temperature = 1}, 1, style);
+        int count = 0;
+        for (int draw = 0; draw < 400; draw++) {
+            count += sampler.sample(undecided, {.hand = Hand::Left, .timeSeconds = 1}, mask) == Note{0, 2, Up};
+        }
+        return count;
+    };
+    CHECK(countOf(NoteStyle()) < 15);
+    CHECK(countOf(NoteStyle(examples)) > 25);
+    CHECK(NoteStyle().lean(Hand::Left, Note{0, 2, Up}) == 0);
+}
+
 TEST(aHandOnlyRestsWhenItMay) {
     const PlayabilityMask mask(limits());
     std::vector<float> scores(218, 0);
