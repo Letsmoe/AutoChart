@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -31,12 +32,26 @@ struct ModelChart {
     int framesPerSecond = 100;
 };
 
+// Notes only for a span of the song, in between given ones.
+struct Continuation {
+    // The notes outside the span, in time order. They stay as they are.
+    std::vector<Instant> given;
+    int firstFrame = 0;
+    int endFrame = 0;
+    // Notes whose style the new ones follow. Their frames do not matter.
+    std::vector<Instant> examples;
+    // The difficulty's own if it is missing.
+    std::optional<double> instantsPerSecond;
+};
+
 struct ChartRequest {
     std::vector<Difficulty> difficulties;
     // Difficulties that a kind of extras does not suit go without it.
     ExtraSwitches extras;
     // The same seed gives a song the same notes again, whatever its extras.
     unsigned seed = 0;
+    // The whole song is charted if it is missing.
+    std::optional<Continuation> continuation;
 };
 
 struct SongCharts {
