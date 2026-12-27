@@ -20,7 +20,7 @@ downloadDirectory = projectRoot / ".tools" / "downloads" / "coremods"
 ndkDirectory = Path(os.environ.get("ANDROID_NDK_HOME", Path.home() / "Android/Sdk/ndk/29.0.14206865"))
 toolDirectory = ndkDirectory / "toolchains/llvm/prebuilt/linux-x86_64"
 systemLibraryDirectory = toolDirectory / "sysroot/usr/lib/aarch64-linux-android/24"
-androidLibraries = {"libc.so", "libm.so", "libdl.so", "liblog.so", "libandroid.so", "libmediandk.so"}
+androidLibraries = {"libc.so", "libm.so", "libdl.so", "liblog.so", "libandroid.so", "libmediandk.so", "libz.so"}
 # Installed with the game's modloader itself, not by a mod.
 modloaderLibrary = "libsl2.so"
 

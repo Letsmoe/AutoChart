@@ -7,7 +7,7 @@
   "modloader": "Scotland2",
   "packageId": "com.beatgames.beatsaber",
   "packageVersion": "1.45.3_30054",
-  "description": "Turns the songs on the headset, and songs searched on YouTube Music, into levels.",
+  "description": "Turns the songs on the headset into levels, and plays the ones other players shared.",
   "coverImage": "cover.png",
   "dependencies": [
     {

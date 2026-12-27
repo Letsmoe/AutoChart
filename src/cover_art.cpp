@@ -118,14 +118,21 @@ jbyteArray readCover(JNIEnv* environment, const std::filesystem::path& song) {
 
 }
 
-std::filesystem::path prepareCover(const std::filesystem::path& song, const std::filesystem::path& folder) {
+bool writeCover(const std::filesystem::path& song, const std::filesystem::path& destination) {
     const AttachedThread thread;
-    const std::filesystem::path cover = folder / "cover.jpg";
     try {
         const LocalFrame frame(thread.environment);
-        writeJpeg(thread.environment, squareBitmap(thread.environment, readCover(thread.environment, song), coverSize), cover);
+        writeJpeg(thread.environment, squareBitmap(thread.environment, readCover(thread.environment, song), coverSize), destination);
     } catch (const JavaFailure& failure) {
-        logger.info("Using the default cover for {}: {}", song.string(), failure.what());
+        logger.info("No cover for {}: {}", song.string(), failure.what());
+        return false;
+    }
+    return true;
+}
+
+std::filesystem::path prepareCover(const std::filesystem::path& song, const std::filesystem::path& folder) {
+    const std::filesystem::path cover = folder / "cover.jpg";
+    if (!writeCover(song, cover)) {
         return paths::defaultCover;
     }
     return cover;
@@ -143,16 +150,6 @@ std::vector<Color> coverPixels(const std::filesystem::path& cover) {
     } catch (const JavaFailure& failure) {
         logger.info("No colours from {}: {}", cover.string(), failure.what());
         return {};
-    }
-}
-
-void makeCoverSquare(const std::filesystem::path& image) {
-    const AttachedThread thread;
-    try {
-        const LocalFrame frame(thread.environment);
-        writeJpeg(thread.environment, squareBitmap(thread.environment, readImageFile(thread.environment, image), coverSize), image);
-    } catch (const JavaFailure& failure) {
-        logger.info("Not a cover: {}", failure.what());
     }
 }
 

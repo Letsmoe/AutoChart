@@ -29,6 +29,10 @@ constexpr int firstChainSlot = 2;
 constexpr int firstBombSlot = 4;
 constexpr int firstWallSlot = firstBombSlot + rowCount * columnCount;
 
+// What the full amount of an extra adds to its scores.
+constexpr double fullArcScore = 3;
+constexpr double fullChainScore = 5;
+
 struct SongEvents {
     std::vector<EventWindow> windows;
     // Of the moment probability.
@@ -85,6 +89,10 @@ class MomentWalk {
 public:
     MomentWalk(const EventSpec& spec, EventGraphs& graphs, unsigned seed)
         : graphs(graphs), sampler(spec, seed), bases(spec.slotBases()), previous(bases.begin(), bases.end()), state(spec.stateWidth) {}
+
+    void favour(int slot, float score) {
+        sampler.favour(slot, score);
+    }
 
     std::vector<int> choose(std::vector<float> context, std::vector<float> gapFrames, ChartInput chart, const SlotPermission& isAllowed,
                             const SlotObserver& onTaken) {
@@ -193,7 +201,7 @@ struct ExtraMoments {
 class ExtrasWriter {
 public:
     ExtrasWriter(const std::vector<Instant>& instants, Difficulty difficulty, int songFrames, const ExtraSwitches& switches,
-                 const Manifest& manifest, EventGraphs& graphs, unsigned seed)
+                 const ExtraAmounts& amounts, const Manifest& manifest, EventGraphs& graphs, unsigned seed)
         : instants(instants),
           difficulty(difficulty),
           songFrames(songFrames),
@@ -202,7 +210,12 @@ public:
           graphs(graphs),
           handNotes{HandNotes(instants, Hand::Left), HandNotes(instants, Hand::Right)},
           rules(instants, manifest.audio.framesPerSecond),
-          walk(manifest.extras, graphs, seed) {}
+          walk(manifest.extras, graphs, seed) {
+        for (int hand = 0; hand < static_cast<int>(hands.size()); hand++) {
+            walk.favour(firstArcSlot + hand, static_cast<float>(amounts.arcs * fullArcScore));
+            walk.favour(firstChainSlot + hand, static_cast<float>(amounts.chains * fullChainScore));
+        }
+    }
 
     ChartExtras run(SongMemory& memory, const CancellationToken& cancellation) {
         const SongEvents events = readSong(
@@ -399,9 +412,9 @@ std::vector<LightEvent> lightSong(SongMemory& memory, int songFrames, const Song
 }
 
 ChartExtras addExtras(const std::vector<Instant>& instants, Difficulty difficulty, SongMemory& memory, int songFrames,
-                      const ExtraSwitches& switches, const Manifest& manifest, EventGraphs& graphs, const CancellationToken& cancellation,
-                      unsigned seed) {
-    return ExtrasWriter(instants, difficulty, songFrames, switches, manifest, graphs, seed).run(memory, cancellation);
+                      const ExtraSwitches& switches, const ExtraAmounts& amounts, const Manifest& manifest, EventGraphs& graphs,
+                      const CancellationToken& cancellation, unsigned seed) {
+    return ExtrasWriter(instants, difficulty, songFrames, switches, amounts, manifest, graphs, seed).run(memory, cancellation);
 }
 
 }

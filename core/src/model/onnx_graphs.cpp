@@ -32,17 +32,16 @@ OnnxGraphs::OnnxGraphs(const std::filesystem::path& directory, bool quantized, i
     if (quantized) {
         suffix = "_int8.onnx";
     }
-    features = createSession(directory / "features.onnx", threadCount);
+    features = createSession(directory / "features.onnx", 1);
     encoder = createSession(directory / ("encoder" + suffix), threadCount);
-    decoder = createSession(directory / ("decoder" + suffix), threadCount);
+    decoder = createSession(directory / ("decoder" + suffix), 1);
 }
 
-void OnnxGraphs::appendFeatures(std::span<float> stereoSamples, std::vector<float>& featureValues) {
+std::vector<float> OnnxGraphs::listen(std::span<float> stereoSamples) {
     const std::array<int64_t, 2> shape{2, static_cast<int64_t>(stereoSamples.size()) / 2};
     const std::array<Ort::Value, 1> inputs{borrowedTensor<float>(stereoSamples, shape)};
     const std::vector<Ort::Value> outputs = run(features, std::array{"stereo"}, inputs, std::array{"features"});
-    const std::span<const float> frames = valuesOf(outputs[0]);
-    featureValues.insert(featureValues.end(), frames.begin(), frames.end());
+    return copyOf(outputs[0]);
 }
 
 EncodedWindow OnnxGraphs::encode(std::span<float> featureWindow, int bands, float instantsPerSecond) {

@@ -74,6 +74,12 @@ struct ExtraSwitches {
     bool operator==(const ExtraSwitches&) const = default;
 };
 
+// How much of an extra a level holds, from -1 for hardly any to 1 for many. 0 leaves it to the model.
+struct ExtraAmounts {
+    double arcs = 0;
+    double chains = 0;
+};
+
 // What both leave on.
 ExtraSwitches bothOn(const ExtraSwitches& first, const ExtraSwitches& second);
 

@@ -32,5 +32,5 @@ CheckOptions:
     readability-identifier-naming.VariableCase: camelBack
     readability-identifier-naming.ParameterCase: camelBack
     readability-identifier-naming.MemberCase: camelBack
-HeaderFilterRegex: "(core|include|tools|tests)/.*"
+HeaderFilterRegex: "(core|decoration|include|tools|tests)/.*"
 ExcludeHeaderFilterRegex: '(extern|\.tools)/.*'

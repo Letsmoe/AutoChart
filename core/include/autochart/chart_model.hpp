@@ -50,6 +50,7 @@ struct ChartRequest {
     ExtraSwitches extras;
     // The same seed gives a song the same notes again, whatever its extras.
     unsigned seed = 0;
+    ExtraAmounts amounts{};
     // The whole song is charted if it is missing.
     std::optional<Continuation> continuation;
 };

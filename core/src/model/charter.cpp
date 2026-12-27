@@ -1,9 +1,11 @@
 #include "model/charter.hpp"
 
+#include "autochart/parallel.hpp"
 #include "model/note_sampler.hpp"
 #include "model/stopwatch.hpp"
 
 #include <algorithm>
+#include <future>
 #include <span>
 
 namespace autochart {
@@ -50,17 +52,27 @@ public:
           chart{.instants = {}, .onsetProbabilities = {}, .beatProbabilities = {}, .framesPerSecond = manifest.audio.framesPerSecond} {}
 
     ChartedSong run() {
+        std::future<EncodedWindow> nextWindow = encodeAhead(0);
         for (int windowStart = 0; windowStart < features.frameCount; windowStart += manifest.windows.windowFrames) {
             context.cancellation.throwIfCancelled();
             context.reportProgress("Writing notes", static_cast<double>(windowStart) / features.frameCount);
-            chartWindow(windowStart);
+            EncodedWindow window = nextWindow.get();
+            nextWindow = encodeAhead(windowStart + manifest.windows.windowFrames);
+            chartWindow(window, windowStart);
         }
         return ChartedSong{std::move(chart), std::move(memory)};
     }
 
 private:
-    void chartWindow(int windowStart) {
-        EncodedWindow window = encodeWindow(windowStart);
+    // Encodes a window while the notes of the one before it are chosen. Empty behind the song's end.
+    std::future<EncodedWindow> encodeAhead(int windowStart) {
+        if (windowStart >= features.frameCount) {
+            return {};
+        }
+        return std::async(besideCaller(), [this, windowStart] { return encodeWindow(windowStart); });
+    }
+
+    void chartWindow(EncodedWindow& window, int windowStart) {
         appendWindowFrames(chart.onsetProbabilities, window.onsetProbabilities, windowStart);
         appendWindowFrames(chart.beatProbabilities, window.beatProbabilities, windowStart);
 

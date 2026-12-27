@@ -54,20 +54,24 @@ DifficultyPart chartDifficulty(const SongFeatures& features, Difficulty difficul
                                GenerationContext& context) {
     ChartedSong song = chartSong(features, difficulty, model.manifest, model.notes, context, seedFor(request, difficulty, Drawing::Notes),
                                  request.continuation);
-    const ExtraSwitches switches = bothOn(request.extras, model.manifest.difficulties[static_cast<std::size_t>(difficulty)].extras);
-    if (switches.arcs || switches.chains || switches.bombs || switches.walls) {
-        const Stopwatch stopwatch(context.timings.extrasSeconds);
-        song.chart.extras = addExtras(song.chart.instants, difficulty, song.memory, features.frameCount, switches, model.manifest,
-                                      model.extras, context.cancellation, seedFor(request, difficulty, Drawing::Extras));
-    }
     context.reportProgress("Writing notes", 1);
     return DifficultyPart{std::move(song.chart), std::move(song.memory), context.timings};
+}
+
+void addDifficultyExtras(DifficultyPart& part, Difficulty difficulty, const ChartRequest& request, int songFrames, LoadedModel& model,
+                         const CancellationToken& cancellation) {
+    const ExtraSwitches switches = bothOn(request.extras, model.manifest.difficulties[static_cast<std::size_t>(difficulty)].extras);
+    if (!switches.arcs && !switches.chains && !switches.bombs && !switches.walls) {
+        return;
+    }
+    const Stopwatch stopwatch(part.timings.extrasSeconds);
+    part.chart.extras = addExtras(part.chart.instants, difficulty, part.memory, songFrames, switches, request.amounts, model.manifest,
+                                  model.extras, cancellation, seedFor(request, difficulty, Drawing::Extras));
 }
 
 // The light show follows what the encoder heard for the hardest difficulty.
 std::vector<LightEvent> lightHardest(std::vector<DifficultyPart>& parts, const ChartRequest& request, int songFrames, const SongPlan& plan,
                                      LoadedModel& model, GenerationContext& context) {
-    context.reportProgress("Setting the lights", chartingEnd);
     const Stopwatch stopwatch(context.timings.lightsSeconds);
     const std::vector<Difficulty>& difficulties = request.difficulties;
     const auto hardest = std::max_element(difficulties.begin(), difficulties.end()) - difficulties.begin();
@@ -99,9 +103,18 @@ SongCharts chartAll(const SongFeatures& features, const ChartRequest& request, L
         .lightShow = {},
         .plan = planSong({features.values, features.bands(), features.melBands, framesPerSecond}, beats),
     };
-    if (request.extras.lights) {
-        song.lightShow = lightHardest(parts, request, features.frameCount, song.plan, model, context);
-    }
+    context.reportProgress("Setting the lights", chartingEnd);
+    // Neither the lights nor the extras of a difficulty look at the others.
+    const std::size_t lightsTask = parts.size();
+    runInParallel(parts.size() + 1, model.options.parallelDifficulties + 1, [&](std::size_t index) {
+        if (index < lightsTask) {
+            addDifficultyExtras(parts[index], request.difficulties[index], request, features.frameCount, model, context.cancellation);
+            return;
+        }
+        if (request.extras.lights) {
+            song.lightShow = lightHardest(parts, request, features.frameCount, song.plan, model, context);
+        }
+    });
     for (DifficultyPart& part : parts) {
         song.charts.push_back(std::move(part.chart));
         context.timings.encoderSeconds += part.timings.encoderSeconds;

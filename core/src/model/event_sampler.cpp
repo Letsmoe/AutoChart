@@ -12,15 +12,25 @@ std::vector<int> EventSpec::slotBases() const {
     return bases;
 }
 
-EventSampler::EventSampler(const EventSpec& spec, unsigned seed) : spec(spec), bases(spec.slotBases()), random(seed) {}
+EventSampler::EventSampler(const EventSpec& spec, unsigned seed)
+    : spec(spec), bases(spec.slotBases()), favours(spec.slotChoices.size()), random(seed) {}
+
+void EventSampler::favour(int slot, float score) {
+    favours[slot] = score;
+}
 
 std::vector<int> EventSampler::sample(std::vector<float> scores, const SlotPermission& isAllowed, const SlotObserver& onTaken) {
     std::vector<int> choices;
     for (int slot = 0; slot < static_cast<int>(bases.size()); slot++) {
-        const int choice = draw(std::span(scores).subspan(bases[slot], spec.slotChoices[slot]), slot, isAllowed);
+        const std::span<const float> slotScores = std::span(scores).subspan(bases[slot], spec.slotChoices[slot]);
+        // Both draws take the same random number, so that a favour only adds to what is taken without it, or only
+        // takes away from that.
+        std::mt19937 sameRandom = random;
+        const int taken = draw(slotScores, slot, favours[slot], isAllowed, sameRandom);
+        const int choice = draw(slotScores, slot, 0, isAllowed, random);
         choices.push_back(choice);
-        if (choice > 0) {
-            onTaken(slot, choice);
+        if (taken > 0) {
+            onTaken(slot, taken);
         }
         const std::size_t row = static_cast<std::size_t>(bases[slot] + choice) * scores.size();
         for (std::size_t later = 0; later < scores.size(); later++) {
@@ -30,18 +40,20 @@ std::vector<int> EventSampler::sample(std::vector<float> scores, const SlotPermi
     return choices;
 }
 
-int EventSampler::draw(std::span<const float> scores, int slot, const SlotPermission& isAllowed) {
+int EventSampler::draw(std::span<const float> slotScores, int slot, float favour, const SlotPermission& isAllowed,
+                       std::mt19937& random) const {
     std::vector<int> possible{0};
-    float best = scores[0];
-    for (int choice = 1; choice < static_cast<int>(scores.size()); choice++) {
+    std::vector<float> scores{slotScores[0]};
+    for (int choice = 1; choice < static_cast<int>(slotScores.size()); choice++) {
         if (isAllowed(slot, choice)) {
             possible.push_back(choice);
-            best = std::max(best, scores[choice]);
+            scores.push_back(slotScores[choice] + favour);
         }
     }
+    const float best = *std::ranges::max_element(scores);
     std::vector<double> weights;
-    for (int choice : possible) {
-        weights.push_back(std::exp((scores[choice] - best) / spec.temperature));
+    for (float score : scores) {
+        weights.push_back(std::exp((score - best) / spec.temperature));
     }
     return possible[std::discrete_distribution<std::size_t>(weights.begin(), weights.end())(random)];
 }

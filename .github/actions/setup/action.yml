@@ -13,7 +13,7 @@ runs:
       shell: bash
       run: |
         sudo apt-get update -qq
-        sudo apt-get install -y -qq --no-install-recommends cmake ninja-build ffmpeg libcurl4-openssl-dev unzip
+        sudo apt-get install -y -qq --no-install-recommends cmake ninja-build ffmpeg unzip zlib1g-dev
     - name: Install the Android NDK
       if: inputs.ndk == 'true'
       shell: bash

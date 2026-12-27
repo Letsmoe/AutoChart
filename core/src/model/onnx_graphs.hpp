@@ -24,14 +24,15 @@ struct DecoderCache {
     Ort::Value values{nullptr};
 };
 
-// The three exported graphs. Inputs and outputs are named as in the files.
+// The three exported graphs. Inputs and outputs are named as in the files. Each may run on several threads at
+// the same time. The threads given are the encoder's: the other two gain nothing from more than one.
 class OnnxGraphs {
 public:
     OnnxGraphs(const std::filesystem::path& directory, bool quantized, int threadCount);
 
-    // All left samples, then all right ones, each (frames - 1) * hopLength + fftSize long. Appends every
+    // All left samples, then all right ones, each (frames - 1) * hopLength + fftSize long. Returns every
     // frame's mel and balance bands.
-    void appendFeatures(std::span<float> stereoSamples, std::vector<float>& features);
+    std::vector<float> listen(std::span<float> stereoSamples);
 
     EncodedWindow encode(std::span<float> featureWindow, int bands, float instantsPerSecond);
 

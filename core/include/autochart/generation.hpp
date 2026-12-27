@@ -15,8 +15,9 @@ namespace autochart {
 struct StageTimings {
     double decodeSeconds = 0;
     ModelTimings model;
-    // Includes audioEncodeSeconds.
+    // Includes waiting for the song file.
     double writeSeconds = 0;
+    // The song file is written while the model works.
     double audioEncodeSeconds = 0;
     double totalSeconds = 0;
 };

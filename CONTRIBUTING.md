@@ -4,8 +4,8 @@ Bug reports, ideas and pull requests are very welcome. For anything larger than 
 
 ## Building
 
-Needs Linux x86-64, cmake, ninja, clang or gcc, [Task](https://taskfile.dev), python3, uv, deno, curl with
-libcurl's headers, unzip, git and ffmpeg, plus Android NDK 29.0.14206865 (set `ANDROID_NDK_HOME` if it is not in
+Needs Linux x86-64, cmake, ninja, clang or gcc, [Task](https://taskfile.dev), python3, uv, deno, curl,
+unzip, git, ffmpeg and zlib's headers, plus Android NDK 29.0.14206865 (set `ANDROID_NDK_HOME` if it is not in
 `~/Android/Sdk/ndk`). Everything else is downloaded into `.tools/` and `extern/`, inside the project. On Arch Linux the
 command is called `go-task`.
 
@@ -26,18 +26,17 @@ The generator also runs on the PC, which is the quickest way to try a change:
 
 ```sh
 build/host/autochart_cli generate --song "Artist - Title.mp3" --difficulty Hard --stage "Big Mirror" --out build/level
-build/host/autochart_cli search --query "artist title"
-build/host/autochart_cli fetch --query "artist title" --out build/songs   # downloads the first result
 ```
 
 Without `--stage` the song picks it; `--cover <picture>` replaces the song's own cover.
 
-| Path               | Content                                                                                                              |
-| ------------------ | -------------------------------------------------------------------------------------------------------------------- |
-| `core/`            | Plain C++ without the game: audio, model pipeline, note rules, light show, stages, level writer, song search, queues |
-| `src/`, `include/` | Game side: menu, importer, online library, media decoder, covers, starting levels                                    |
-| `tests/`, `tools/` | PC tests, command line tool                                                                                          |
-| `scripts/`         | Dependencies, lint, packaging, package checks, install, logs                                                         |
+| Path               | Content                                                                                                                         |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| `core/`            | Plain C++ without the game: audio, model pipeline, note rules, light show, stages, level writer, import queue, community levels |
+| `decoration/`      | Plain C++ without the game: light elements, sabers and their files                                                              |
+| `src/`, `include/` | Game side: menu, importer, downloads, media decoder, covers, starting levels, drawing light elements and sabers                 |
+| `tests/`, `tools/` | PC tests, command line tool                                                                                                     |
+| `scripts/`         | Dependencies, lint, packaging, package checks, install, logs                                                                    |
 
 ### The model
 
@@ -48,10 +47,27 @@ snapping.
 
 How songs are lit is described in [docs/light-show.md](docs/light-show.md).
 
+### Light elements and sabers
+
+The website's 3D view and editor show the same elements and sabers, and its `docs/elements.md` describes the format of
+light shows. A show lies next to the beatmap file it belongs to: `ExpertPlusStandard.elements.dat` next to
+`ExpertPlusStandard.dat`.
+
+- `decoration/assets/` is exported from the website. Do not edit it by hand: run `bun tools/decoration/export.ts <mod>/decoration` in the website's project.
+- `tests/element_cases.json` is a copy of the website's `tests/cases/elements.json`. The tests compare what the mod makes of each show in it with what the website makes of it.
+- `decoration/` reads shows, works out every moment, limits flashes and builds what is drawn. `src/` hands that to the game and changes the game's stage.
+
+### Scores
+
+`src/play_recorder.cpp` records plays of the site's levels, only for players who agreed on the site. `core/src/play_recording.cpp`
+packs them and `core/src/play_sync.cpp` sends them; a play waits as a file until the site has it. The format and the site's
+answers are described in the website's `docs/rankings.md`. The site works the score out again from the recording, so a
+change to what is recorded needs a check on both sides.
+
 ## Pull requests
 
 1. Run `task test` and `task lint`. For changes in `src/` or `include/`, also run `task package` and `task lint:game`.
-2. Behaviour changes and fixes need a test in `tests/`. Everything that does not need the game belongs in `core/`, where it can be tested on a PC.
+2. Behaviour changes and fixes need a test in `tests/`. Everything that does not need the game belongs in `core/` or `decoration/`, where it can be tested on a PC.
 3. Say in the pull request whether you tried it on a headset, and on which.
 
 Do not add songs, game files or generated levels to the repository.

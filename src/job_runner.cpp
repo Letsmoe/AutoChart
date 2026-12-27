@@ -77,15 +77,8 @@ JobRunner::Ending JobRunner::run(const Work& work, const CancellationToken& toke
 }
 
 void JobRunner::publish(const JobStatus& next) {
-    {
-        const std::lock_guard lock(mutex);
-        current = next;
-    }
-    BSML::MainThreadScheduler::Schedule([this] {
-        if (onStatusChanged) {
-            onStatusChanged();
-        }
-    });
+    const std::lock_guard lock(mutex);
+    current = next;
 }
 
 }

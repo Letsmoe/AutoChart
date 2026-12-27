@@ -29,7 +29,8 @@ struct SongFeatures {
 // which puts a mono song on both sides at 1 / sqrt(2) of its level.
 StereoAudio trainingAudio(const StereoAudio& audio, int sampleRate, const CancellationToken& cancellation);
 
-// Takes the training audio. Computed in chunks to bound memory; equal to one pass.
-SongFeatures computeFeatures(const StereoAudio& audio, const AudioSpec& spec, OnnxGraphs& graphs, GenerationContext& context);
+// Takes the training audio. Computed in chunks, workerCount at a time; equal to one pass.
+SongFeatures computeFeatures(const StereoAudio& audio, const AudioSpec& spec, OnnxGraphs& graphs, int workerCount,
+                             GenerationContext& context);
 
 }

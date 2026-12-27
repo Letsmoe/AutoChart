@@ -195,8 +195,8 @@ void inspectSong(const StereoAudio& audio, const std::vector<Color>& coverPixels
     LoadedModel model(options);
     const Manifest& manifest = model.manifest;
     GenerationContext context{cancellation, reportProgress, {}};
-    const SongFeatures features =
-        computeFeatures(trainingAudio(audio, manifest.audio.sampleRate, cancellation), manifest.audio, model.notes, context);
+    const SongFeatures features = computeFeatures(trainingAudio(audio, manifest.audio.sampleRate, cancellation), manifest.audio,
+                                                  model.notes, model.options.threadCount, context);
     std::filesystem::create_directories(folder);
     writeFile(folder / "spectrogram.bin", spectrogramBytes(features));
 

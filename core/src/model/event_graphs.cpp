@@ -28,19 +28,19 @@ std::vector<Ort::Value> run(Ort::Session& session, const NamedInputs& inputs, co
                        outputNames.size());
 }
 
-std::filesystem::path framesPath(const std::filesystem::path& directory, const std::string& name, bool quantized) {
+std::string fileName(const std::string& graphName, bool quantized) {
     if (quantized) {
-        return directory / (name + "_frames_int8.onnx");
+        return graphName + "_int8.onnx";
     }
-    return directory / (name + "_frames.onnx");
+    return graphName + ".onnx";
 }
 
 }
 
 // A step is too small to be split over threads.
 EventGraphs::EventGraphs(const std::filesystem::path& directory, const std::string& name, bool quantized, int threadCount)
-    : frames(createSession(framesPath(directory, name, quantized), threadCount)),
-      steps(createSession(directory / (name + "_steps.onnx"), 1)) {}
+    : frames(createSession(directory / fileName(name + "_frames", quantized), threadCount)),
+      steps(createSession(directory / fileName(name + "_steps", quantized), 1)) {}
 
 EventWindow EventGraphs::readWindow(std::vector<float>& memory, ChartInput& chart) {
     const Ort::TypeInfo memoryType = frames.GetInputTypeInfo(0);

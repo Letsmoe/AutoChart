@@ -4,9 +4,11 @@
 #include "autochart/dragons_show.hpp"
 #include "autochart/errors.hpp"
 #include "autochart/level_writer.hpp"
+#include "autochart/parallel.hpp"
 #include "autochart/vorbis_writer.hpp"
 
 #include <chrono>
+#include <future>
 
 namespace autochart {
 namespace {
@@ -119,6 +121,13 @@ GenerationResult generateLevel(const GenerationRequest& request, AudioDecoder& d
     result.timings.decodeSeconds = secondsSince(started);
     result.songDurationSeconds = audio.durationSeconds();
 
+    std::filesystem::create_directories(request.levelFolder);
+    std::future<double> songFile = std::async(besideCaller(), [&] {
+        const auto encodingStarted = std::chrono::steady_clock::now();
+        writeSongFile(request, audio, cancellation);
+        return secondsSince(encodingStarted);
+    });
+
     GenerationContext context{.cancellation = cancellation, .reportProgress = reportProgress, .timings = {}};
     const SongCharts song = model.generate(audio, request.charts, context);
     result.timings.model = context.timings;
@@ -136,9 +145,7 @@ GenerationResult generateLevel(const GenerationRequest& request, AudioDecoder& d
     result.songName = info.songName;
     result.stage = info.stage;
 
-    std::filesystem::create_directories(request.levelFolder);
-    writeSongFile(request, audio, cancellation);
-    result.timings.audioEncodeSeconds = secondsSince(writeStarted);
+    result.timings.audioEncodeSeconds = songFile.get();
     std::filesystem::copy_file(request.coverPath, request.levelFolder / info.coverFileName,
                                std::filesystem::copy_options::overwrite_existing);
     writeLevel(request, info, timing.charts, song);

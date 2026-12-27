@@ -25,7 +25,7 @@ struct EventSpec {
 
 // Whether the slot may take the choice, given what earlier slots took. Never asked about choice 0.
 using SlotPermission = std::function<bool(int slot, int choice)>;
-// Told about every choice but 0 as it is made.
+// Told about every choice but 0 as it is taken.
 using SlotObserver = std::function<void(int slot, int choice)>;
 
 // Draws a moment's choices slot by slot.
@@ -34,13 +34,20 @@ public:
     // The spec must outlive the sampler.
     EventSampler(const EventSpec& spec, unsigned seed);
 
+    // Has the slot taken more often, or less often with a negative score.
+    void favour(int slot, float score);
+
+    // The answer holds the choices made without any favour. The model has to go on from those: one that remembers
+    // favoured choices as its own soon makes nothing else.
     std::vector<int> sample(std::vector<float> scores, const SlotPermission& isAllowed, const SlotObserver& onTaken);
 
 private:
-    int draw(std::span<const float> scores, int slot, const SlotPermission& isAllowed);
+    int draw(std::span<const float> slotScores, int slot, float favour, const SlotPermission& isAllowed, std::mt19937& random) const;
 
     const EventSpec& spec;
     std::vector<int> bases;
+    // By slot.
+    std::vector<float> favours;
     std::mt19937 random;
 };
 

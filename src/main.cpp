@@ -2,8 +2,11 @@
 
 #include "background_work.hpp"
 #include "importer.hpp"
+#include "level_decoration.hpp"
 #include "menu.hpp"
+#include "menu_sabers.hpp"
 #include "paths.hpp"
+#include "play_recorder.hpp"
 
 #include "beatsaber-hook/shared/api.hpp"
 #include "beatsaber-hook/shared/hooking.hpp"
@@ -30,6 +33,7 @@ MAKE_HOOK_MATCH(showMainMenuHook, &GlobalNamespace::MainMenuViewController::DidA
     showMainMenuHook(self, firstActivation, addedToHierarchy, screenSystemEnabling);
     autochart::Importer::instance().rescan();
     autochart::resumeBackgroundWork();
+    autochart::showMenuSabers();
 }
 
 // The level list comes back after a played level.
@@ -65,5 +69,7 @@ extern "C" __attribute__((visibility("default"))) void late_load() noexcept {
     INSTALL_HOOK(logger, startSongHook);
     INSTALL_HOOK(logger, showMainMenuHook);
     INSTALL_HOOK(logger, showLevelSelectionHook);
+    autochart::installDecoration();
+    autochart::installPlayRecorder();
     logger.info("AutoChart loaded; songs are read from {}", autochart::paths::songDirectory.string());
 }

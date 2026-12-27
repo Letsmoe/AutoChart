@@ -1,99 +1,95 @@
 #include "menu.hpp"
 
+#include "account.hpp"
+#include "account_page.hpp"
+#include "autochart/chart.hpp"
+#include "autochart/generation_text.hpp"
 #include "autochart/song_library.hpp"
 #include "background_work.hpp"
+#include "community_library.hpp"
+#include "community_page.hpp"
+#include "decoded_songs.hpp"
 #include "importer.hpp"
 #include "job_runner.hpp"
+#include "level_options.hpp"
 #include "level_player.hpp"
 #include "main.hpp"
-#include "online_library.hpp"
+#include "menu_screens.hpp"
+#include "menu_widgets.hpp"
 #include "paths.hpp"
+#include "saber_library.hpp"
+#include "saber_page.hpp"
+#include "saber_pictures.hpp"
+#include "song_covers.hpp"
 #include "song_preview.hpp"
 
 #include "bsml/shared/BSML-Lite.hpp"
 #include "bsml/shared/BSML.hpp"
-#include "bsml/shared/BSML/Components/Backgroundable.hpp"
-#include "bsml/shared/BSML/Tags/TextSegmentedControlTag.hpp"
-#include "bsml/shared/Helpers/utilities.hpp"
-#include "custom-types/shared/delegate.hpp"
+#include "bsml/shared/BSML/MainThreadScheduler.hpp"
+#include "bsml/shared/Helpers/creation.hpp"
 
-#include "HMUI/CurvedTextMeshPro.hpp"
-#include "HMUI/ImageView.hpp"
 #include "HMUI/InputFieldView.hpp"
-#include "HMUI/SegmentedControl.hpp"
 #include "HMUI/TableView.hpp"
-#include "HMUI/TextSegmentedControl.hpp"
 #include "HMUI/ViewController.hpp"
-#include "TMPro/FontStyles.hpp"
-#include "TMPro/TextAlignmentOptions.hpp"
-#include "TMPro/TextOverflowModes.hpp"
-#include "UnityEngine/Color.hpp"
-#include "UnityEngine/GameObject.hpp"
-#include "UnityEngine/HideFlags.hpp"
-#include "UnityEngine/RectTransform.hpp"
-#include "UnityEngine/Sprite.hpp"
-#include "UnityEngine/Texture2D.hpp"
-#include "UnityEngine/UI/Button.hpp"
+#include "UnityEngine/Time.hpp"
+#include "custom-types/shared/register.hpp"
 
 #include <algorithm>
-#include <array>
-#include <map>
+#include <cmath>
+#include <numbers>
+#include <optional>
 #include <string>
-#include <string_view>
 #include <vector>
 
 namespace autochart {
 namespace {
 
-// Position of an element's centre relative to the panel's centre, and its size, in canvas units.
-// The panel is about 160 wide; the title bar covers it above y = 34.
-struct Box {
-    float x;
-    float y;
-    float width;
-    float height;
-};
-
 constexpr Box searchBox{-37, 28, 66, 8};
 constexpr Box filterBox{-37, 19.5f, 66, 6};
 constexpr Box listBox{-37, -12, 66, 56};
-constexpr Box cardBox{37, -4, 68, 72};
-constexpr Box coverBox{37, 21, 20, 20};
-// Text with an ellipsis disappears when its box is lower than about twice the font size.
-constexpr Box titleBox{37, 5, 60, 11};
-constexpr Box artistBox{37, -1, 60, 8};
-constexpr Box difficultyBox{37, -7.7f, 62, 6.5f};
-// Divided among the switches.
-constexpr Box switchesBox{37, -13.7f, 62, 5.5f};
-constexpr Box previousStageBox{20, -19.9f, 6, 6};
-constexpr Box stageBox{37, -19.9f, 26, 6.5f};
-constexpr Box nextStageBox{54, -19.9f, 6, 6};
-constexpr Box actionBox{37, -27, 36, 8};
-constexpr Box statusBox{37, -33.5f, 60, 6.5f};
-constexpr Box progressBox{37, -37.3f, 56, 1.2f};
 
-constexpr UnityEngine::Color activeColor{1, 1, 1, 1};
-constexpr UnityEngine::Color mutedColor{0.65f, 0.7f, 0.78f, 1};
-constexpr UnityEngine::Color offColor{0.45f, 0.48f, 0.55f, 1};
-constexpr UnityEngine::Color trackColor{1, 1, 1, 0.12f};
-constexpr UnityEngine::Color fillColor{0, 0.75f, 1, 1};
+constexpr Box statusBox{37, -9.5f, 62, 8};
+constexpr Box difficultyBox{37, -16, 62, 6.5f};
 
-// Online shows what YouTube Music finds, the others show songs on the headset.
-enum class SongFilter { All, Playable, NotPlayed, Online };
+constexpr Box clockBox{37, -11, 62, 20};
+constexpr Box stepBox{37, -18.5f, 62, 8};
+constexpr Box progressBox{37, -24, 56, 1.8f};
+constexpr Box cancelBox{37, -32, 26, 7};
+
+// The panel to the left, with the account and the options.
+constexpr Box sidePanelBox{0, -1, 96, 82};
+
+constexpr float filterFontSize = 3;
+constexpr float readyFontSize = 4.6f;
+
+// The share of the remaining way that the progress bar moves in a second is about 1 - e^-6.
+constexpr float progressSpeed = 6;
+constexpr float pulseSeconds = 0.6f;
+constexpr float pulseSize = 0.14f;
+
+// The last ones show the site's levels, and sabers, in place of the headset's songs.
+enum class SongFilter { All, Playable, NotPlayed, Community, Sabers };
 
 struct Panel {
     UnityW<HMUI::ViewController> viewController;
     UnityW<BSML::CustomListTableData> songList;
+
+    // The card's parts that are shown and hidden together.
+    UnityW<UnityEngine::GameObject> songPart;
+    UnityW<UnityEngine::GameObject> choicePart;
+    UnityW<UnityEngine::GameObject> progressPart;
+
     UnityW<HMUI::ImageView> cover;
     UnityW<HMUI::CurvedTextMeshPro> titleText;
     UnityW<HMUI::CurvedTextMeshPro> artistText;
+
     UnityW<HMUI::CurvedTextMeshPro> statusText;
     UnityW<UnityEngine::UI::Button> playButton;
-    UnityW<UnityEngine::UI::Button> importButton;
-    std::array<UnityW<BSML::ClickableText>, 5> switchTexts;
-    UnityW<HMUI::CurvedTextMeshPro> stageText;
-    UnityW<HMUI::ImageView> progressTrack;
-    UnityW<HMUI::ImageView> progressFill;
+    UnityW<UnityEngine::UI::Button> generateButton;
+
+    UnityW<HMUI::CurvedTextMeshPro> clockText;
+    UnityW<HMUI::CurvedTextMeshPro> stepText;
+    ProgressBar progressBar;
 };
 
 Panel panel;
@@ -105,181 +101,110 @@ std::filesystem::path selectedSong;
 // Shown for the selected song in place of its state.
 std::string notice;
 
+// The song whose progress the card shows; empty if it shows none.
+std::filesystem::path watchedSong;
+float shownProgress = 0;
+float pulseSecondsLeft = 0;
+bool isAnimating = false;
+
+bool isCommunityOpen() {
+    return songFilter == SongFilter::Community;
+}
+
+bool areSabersOpen() {
+    return songFilter == SongFilter::Sabers;
+}
+
 // Null if the song is not on the headset.
-const ImportEntry* findEntry(const std::filesystem::path& song) {
+const ImportEntry* selectedEntry() {
     const std::vector<ImportEntry>& entries = Importer::instance().entries();
-    const auto found = std::ranges::find(entries, song, &ImportEntry::song);
+    const auto found = std::ranges::find(entries, selectedSong, &ImportEntry::song);
     if (found == entries.end()) {
         return nullptr;
     }
     return &*found;
 }
 
-const ImportEntry* selectedEntry() {
-    return findEntry(selectedSong);
+bool isSearched(const ImportEntry& entry) {
+    if (isAccountOnly(entry)) {
+        const SongTitle title = entryTitle(entry);
+        return missingWords(title.artist + " " + title.title, searchText) == 0;
+    }
+    return matchesSearch(entry.song, searchText);
 }
 
-// The search result that is stored as the selected song once it is downloaded; null if there is none.
-const OnlineSong* selectedOnlineSong() {
-    const OnlineLibrary& library = OnlineLibrary::instance();
-    const std::vector<OnlineSong>& results = library.results();
-    const auto found = std::ranges::find_if(results, [&](const OnlineSong& song) { return library.songPath(song) == selectedSong; });
-    if (found == results.end()) {
-        return nullptr;
-    }
-    return &*found;
-}
-
-// Why the list of search results is empty; empty while it is not shown or has some.
-std::string onlineMessage() {
-    if (songFilter != SongFilter::Online) {
-        return "";
-    }
-    return OnlineLibrary::instance().message();
+bool wasEntryPlayed(const ImportEntry& entry) {
+    const Importer& importer = Importer::instance();
+    return wasPlayed(importer.levelFolder(entry.song), importer.difficulty(entry));
 }
 
 bool isListed(const ImportEntry& entry) {
-    if (!matchesSearch(entry.song, searchText)) {
+    if (!isSearched(entry)) {
         return false;
     }
-    const Importer& importer = Importer::instance();
     switch (songFilter) {
         case SongFilter::All:
             return true;
         case SongFilter::Playable:
             return entry.state == ImportState::Ready;
         case SongFilter::NotPlayed:
-            return entry.state == ImportState::Ready && !wasPlayed(importer.levelFolder(entry.song), importer.difficulty());
-        case SongFilter::Online:
+            return entry.state == ImportState::Ready && !wasEntryPlayed(entry);
+        case SongFilter::Community:
+        case SongFilter::Sabers:
             return false;
     }
 }
 
-// Sprites are kept for as long as the game runs: the list is rebuilt often and decoding a cover is slow.
-UnityEngine::Sprite* loadSprite(const std::filesystem::path& image) {
-    static std::map<std::filesystem::path, safe_ptr<UnityEngine::Sprite*>> sprites;
-    const auto known = sprites.find(image);
-    if (known != sprites.end()) {
-        return known->second.ptr();
+UnityEngine::Sprite* entryCover(const ImportEntry& entry) {
+    if (!isAccountOnly(entry)) {
+        return loadSprite(SongCovers::instance().of(entry.song));
     }
-    UnityEngine::Sprite* sprite = BSML::Lite::FileToSprite(image.string());
-    if (!sprite) {
-        return nullptr;
-    }
-    sprite->set_hideFlags(UnityEngine::HideFlags::DontUnloadUnusedAsset);
-    sprite->get_texture()->set_hideFlags(UnityEngine::HideFlags::DontUnloadUnusedAsset);
-    sprites[image] = sprite;
-    return sprite;
-}
-
-UnityEngine::Sprite* songCover(const ImportEntry& entry) {
-    const std::filesystem::path cover = Importer::instance().levelFolder(entry.song) / "cover.jpg";
-    std::error_code failure;
-    if (entry.state == ImportState::Ready && std::filesystem::exists(cover, failure)) {
-        return loadSprite(cover);
-    }
-    return loadSprite(paths::defaultCover);
-}
-
-UnityEngine::Sprite* onlineCover(const OnlineSong& song) {
-    const std::filesystem::path cover = OnlineLibrary::instance().coverPath(song);
-    std::error_code failure;
-    if (!std::filesystem::exists(cover, failure)) {
+    if (entry.accountLevel->cover.empty()) {
         return loadSprite(paths::defaultCover);
     }
-    return loadSprite(cover);
+    return loadSprite(entry.accountLevel->cover);
 }
 
-std::string artistText(const OnlineSong& song) {
-    if (song.uploader.empty()) {
-        return song.artist;
+// Empty for songs that can be played. The list's rows do not know rich text.
+std::string rowState(const ImportEntry& entry) {
+    if (Importer::instance().isGenerating(entry.song)) {
+        return "Generating";
     }
-    if (song.uploader == song.artist) {
-        return "Video by " + song.uploader;
-    }
-    return song.artist + ", video by " + song.uploader;
-}
-
-std::string onlineRowDetail(const OnlineSong& song) {
-    const Download* download = OnlineLibrary::instance().findDownload(song);
-    if (!download) {
-        return artistText(song);
-    }
-    switch (download->state) {
-        case DownloadState::Waiting:
-            return "Waiting";
-        case DownloadState::Downloading:
-            return "Downloading";
-        case DownloadState::Failed:
-            return "Not downloaded";
-    }
-}
-
-std::string downloadAction(const OnlineSong& song) {
-    const Download* download = OnlineLibrary::instance().findDownload(song);
-    if (!download) {
-        return "Get";
-    }
-    if (download->state == DownloadState::Failed) {
-        return "Try again";
-    }
-    return "Cancel";
-}
-
-std::string durationText(int seconds) {
-    if (seconds == 0) {
-        return "";
-    }
-    return fmt::format("{}:{:02}", seconds / 60, seconds % 60);
-}
-
-std::string downloadText(const OnlineSong& song) {
-    const Download* download = OnlineLibrary::instance().findDownload(song);
-    const std::string previewMessage = SongPreview::instance().message();
-    if (!download && !previewMessage.empty()) {
-        return previewMessage;
-    }
-    if (!download) {
-        return durationText(song.durationSeconds);
-    }
-    switch (download->state) {
-        case DownloadState::Waiting:
-            return "Waiting for its turn";
-        case DownloadState::Downloading:
-            return OnlineLibrary::instance().downloadStatus().text;
-        case DownloadState::Failed:
-            return download->failure;
-    }
-}
-
-std::string rowDetail(const ImportEntry& entry) {
     switch (entry.state) {
         case ImportState::Waiting:
-            return "Waiting";
         case ImportState::Importing:
-            return "Importing";
+            return "Queued";
         case ImportState::Failed:
-            return "Not imported";
+            return "Not generated";
         case ImportState::Removed:
             return "Level deleted";
         case ImportState::Ready:
-            return songTitle(entry.song).artist;
+            break;
     }
+    if (entry.accountLevel) {
+        return "From your account";
+    }
+    return "";
 }
 
-std::string importAction(ImportState state) {
-    switch (state) {
-        case ImportState::Waiting:
-            return "Import now";
-        case ImportState::Importing:
-            return "Skip";
-        case ImportState::Failed:
-            return "Try again";
-        case ImportState::Removed:
-            return "Import again";
-        case ImportState::Ready:
-            return "";
+// The state comes first because long artist names are cut off.
+std::string rowDetail(const ImportEntry& entry) {
+    const std::string artist = entryTitle(entry).artist;
+    const std::string state = rowState(entry);
+    if (artist.empty() || state.empty()) {
+        return state + artist;
     }
+    return state + " - " + artist;
+}
+
+std::string generateAction(ImportState state) {
+    if (state == ImportState::Failed) {
+        return "Try again";
+    }
+    if (state == ImportState::Removed) {
+        return "Generate again";
+    }
+    return "Generate";
 }
 
 std::string waitingText() {
@@ -287,153 +212,204 @@ std::string waitingText() {
     if (!obstacle.empty()) {
         return obstacle;
     }
-    return "Waiting for its turn";
+    return "No level yet";
 }
 
-std::string scoreText(const ImportEntry& entry) {
+// Names the difficulty if a level from the account lacks the chosen one.
+std::string readyStateText(const ImportEntry& entry) {
     const Importer& importer = Importer::instance();
-    const std::filesystem::path level = importer.levelFolder(entry.song);
-    if (const std::optional<BestScore> best = bestScore(level, importer.difficulty())) {
-        return "Best score: " + std::to_string(best->score) + ", rank " + best->rank;
+    const Difficulty difficulty = importer.difficulty(entry);
+    std::string text = scoreText(importer.levelFolder(entry.song), difficulty);
+    if (difficulty != importer.difficulty()) {
+        return std::string(difficultyName(difficulty)) + ": " + text;
     }
-    if (wasPlayed(level, importer.difficulty())) {
-        return "Not cleared yet";
-    }
-    return "Not played yet";
+    return text;
 }
 
 std::string stateText(const ImportEntry& entry) {
     switch (entry.state) {
         case ImportState::Waiting:
-            return waitingText();
         case ImportState::Importing:
-            return JobRunner::instance().status().text;
+            return waitingText();
         case ImportState::Failed:
             return entry.failure;
         case ImportState::Removed:
             return "You deleted this level";
         case ImportState::Ready:
-            return scoreText(entry);
+            return readyStateText(entry);
     }
 }
 
-// Containers from BSML stretch with their parent, which would add the parent's size to theirs.
-void place(UnityEngine::RectTransform* element, const Box& box) {
-    element->set_anchorMin({0.5f, 0.5f});
-    element->set_anchorMax({0.5f, 0.5f});
-    element->set_pivot({0.5f, 0.5f});
-    element->set_anchoredPosition({box.x, box.y});
-    element->set_sizeDelta({box.width, box.height});
+void showParts(bool isWatching) {
+    panel.songPart->SetActive(true);
+    panel.progressPart->SetActive(isWatching);
+    panel.choicePart->SetActive(!isWatching);
 }
 
-void showProgress(const JobStatus& status) {
-    panel.progressTrack->get_gameObject()->SetActive(status.isRunning);
-    panel.progressFill->get_gameObject()->SetActive(status.isRunning);
-    const float width = progressBox.width * static_cast<float>(std::clamp(status.fraction, 0.0, 1.0));
-    const float left = progressBox.x - progressBox.width / 2;
-    place(panel.progressFill->get_rectTransform(), {left + width / 2, progressBox.y, width, progressBox.height});
+void showStatusText(const std::string& text, float fontSize, UnityEngine::Color color) {
+    panel.statusText->set_text(text);
+    panel.statusText->set_fontSize(fontSize);
+    panel.statusText->set_color(color);
+}
+
+// A notice comes first, then how long a new level took, until it is played.
+void showStatus(const ImportEntry& entry) {
+    if (!notice.empty()) {
+        showStatusText(notice, statusFontSize, mutedColor);
+        return;
+    }
+    const Importer& importer = Importer::instance();
+    const std::optional<GenerationSummary> summary = importer.summary(entry.song);
+    const bool isNew = entry.state == ImportState::Ready && !wasEntryPlayed(entry);
+    if (summary && isNew) {
+        showStatusText(readyText(*summary), readyFontSize, cyanColor);
+        return;
+    }
+    showStatusText(stateText(entry), statusFontSize, mutedColor);
+}
+
+// Starts from an empty bar for another song, and celebrates when the watched one is ready.
+void watchProgress(const ImportEntry& entry, bool isGenerating) {
+    if (isGenerating && watchedSong != entry.song) {
+        watchedSong = entry.song;
+        shownProgress = 0;
+        panel.progressBar.show(0);
+    }
+    if (isGenerating) {
+        return;
+    }
+    if (watchedSong == entry.song && entry.state == ImportState::Ready) {
+        pulseSecondsLeft = pulseSeconds;
+    }
+    watchedSong.clear();
+}
+
+void showSong(const ImportEntry& entry) {
+    const SongTitle title = entryTitle(entry);
+    panel.titleText->set_text(title.title);
+    panel.artistText->set_text(title.artist);
+    panel.cover->set_sprite(entryCover(entry));
+
+    const bool isGenerating = Importer::instance().isGenerating(entry.song);
+    watchProgress(entry, isGenerating);
+    showParts(isGenerating);
+    // The game may still be loading the level of a watched song.
+    if (isGenerating) {
+        return;
+    }
+    const bool isReady = entry.state == ImportState::Ready;
+    panel.playButton->get_gameObject()->SetActive(isReady);
+    panel.generateButton->get_gameObject()->SetActive(!isReady);
+    BSML::Lite::SetButtonText(panel.generateButton, generateAction(entry.state));
+    showStatus(entry);
 }
 
 // Takes the place of a song's card.
-void showMessage(const std::string& title, const std::string& text) {
-    panel.titleText->set_text(title);
-    panel.artistText->set_text(text);
-    panel.statusText->set_text("");
-    panel.playButton->get_gameObject()->SetActive(false);
-    panel.importButton->get_gameObject()->SetActive(false);
+void showEmptyCard() {
+    watchedSong.clear();
+    showParts(false);
+    panel.titleText->set_text("No songs yet");
+    panel.artistText->set_text("Copy audio files to the headset's Music folder");
     panel.cover->set_sprite(loadSprite(paths::defaultCover));
-    showProgress(JobStatus{});
-}
-
-void showDownloadStatus(const OnlineSong& song) {
-    OnlineLibrary& library = OnlineLibrary::instance();
-    const Download* download = library.findDownload(song);
-    JobStatus shownProgress;
-    if (download && download->state == DownloadState::Downloading) {
-        shownProgress = library.downloadStatus();
-    }
-    panel.statusText->set_text(downloadText(song));
-    showProgress(shownProgress);
-}
-
-void showImportStatus(const ImportEntry& entry) {
-    std::string text = stateText(entry);
-    if (!notice.empty()) {
-        text = notice;
-    }
-    panel.statusText->set_text(text);
-
-    JobStatus shownProgress;
-    if (entry.state == ImportState::Importing) {
-        shownProgress = JobRunner::instance().status();
-    }
-    showProgress(shownProgress);
-}
-
-// The parts of the card that change while a job runs.
-void showStatus() {
-    if (!panel.statusText || !onlineMessage().empty()) {
-        return;
-    }
-    if (const ImportEntry* entry = selectedEntry()) {
-        showImportStatus(*entry);
-        return;
-    }
-    if (const OnlineSong* song = selectedOnlineSong()) {
-        showDownloadStatus(*song);
-    }
-}
-
-void showImportCard(const ImportEntry& entry) {
-    const SongTitle title = songTitle(entry.song);
-    panel.titleText->set_text(title.title);
-    panel.artistText->set_text(title.artist);
-    panel.cover->set_sprite(songCover(entry));
-
-    const bool isReady = entry.state == ImportState::Ready;
-    panel.playButton->get_gameObject()->SetActive(isReady);
-    panel.importButton->get_gameObject()->SetActive(!isReady);
-    BSML::Lite::SetButtonText(panel.importButton, importAction(entry.state));
-}
-
-void showOnlineCard(const OnlineSong& song) {
-    panel.titleText->set_text(song.title);
-    panel.artistText->set_text(artistText(song));
-    panel.cover->set_sprite(onlineCover(song));
     panel.playButton->get_gameObject()->SetActive(false);
-    panel.importButton->get_gameObject()->SetActive(true);
-    BSML::Lite::SetButtonText(panel.importButton, downloadAction(song));
+    panel.generateButton->get_gameObject()->SetActive(false);
+    showStatusText("", statusFontSize, mutedColor);
+}
+
+void hideSongCard() {
+    panel.songPart->SetActive(false);
+    panel.progressPart->SetActive(false);
+    panel.choicePart->SetActive(false);
 }
 
 void showCard() {
-    if (const std::string message = onlineMessage(); !message.empty()) {
-        showMessage("YouTube Music", message);
+    if (areSabersOpen()) {
+        hideSongCard();
+        hideCommunityCard();
+        showSaberCard();
         return;
     }
+    hideSaberCard();
+    if (isCommunityOpen()) {
+        hideSongCard();
+        showCommunityCard();
+        return;
+    }
+    hideCommunityCard();
+    if (const ImportEntry* entry = selectedEntry()) {
+        showSong(*entry);
+        return;
+    }
+    showEmptyCard();
+}
+
+void animateProgress() {
+    const JobStatus status = JobRunner::instance().status();
     const ImportEntry* entry = selectedEntry();
-    const OnlineSong* onlineSong = selectedOnlineSong();
-    if (!entry && !onlineSong) {
-        showMessage("No songs yet", "Search YouTube or copy audio files to the Music folder");
+    std::string step = "Getting ready";
+    float target = 0;
+    if (entry && entry->state == ImportState::Importing && status.isRunning) {
+        step = status.text;
+        target = static_cast<float>(status.fraction);
+    }
+    if (entry && entry->state == ImportState::Ready) {
+        step = "Loading the level";
+        target = 1;
+    }
+    shownProgress += (target - shownProgress) * std::min(1.0f, progressSpeed * UnityEngine::Time::get_deltaTime());
+    panel.progressBar.show(shownProgress);
+    panel.stepText->set_text(step);
+    panel.clockText->set_text(secondsText(Importer::instance().generatingSeconds(watchedSong)));
+}
+
+// The cover swells and settles once.
+void animatePulse() {
+    pulseSecondsLeft = std::max(0.0f, pulseSecondsLeft - UnityEngine::Time::get_deltaTime());
+    const float size = 1 + pulseSize * std::sin(std::numbers::pi_v<float> * pulseSecondsLeft / pulseSeconds);
+    panel.cover->get_rectTransform()->set_localScale({size, size, 1});
+}
+
+void animateFrame() {
+    animateAccountSection();
+    if (isCommunityOpen()) {
+        animateCommunityCard();
         return;
     }
-    if (entry) {
-        showImportCard(*entry);
-    } else {
-        showOnlineCard(*onlineSong);
+    if (areSabersOpen()) {
+        animateSaberCard();
+        return;
     }
-    showStatus();
+    if (!watchedSong.empty()) {
+        animateProgress();
+    }
+    if (pulseSecondsLeft > 0) {
+        animatePulse();
+    }
 }
 
-bool isSelectionKept() {
-    if (songFilter == SongFilter::Online) {
-        return std::ranges::find(listedSongs, selectedSong) != listedSongs.end();
+// Runs every frame while the menu is open.
+void animate() {
+    if (isAnimating) {
+        return;
     }
-    return selectedEntry() != nullptr;
+    isAnimating = true;
+    BSML::MainThreadScheduler::ScheduleUntil(
+        [] {
+            if (!isMenuOpen()) {
+                return true;
+            }
+            animateFrame();
+            return false;
+        },
+        [] {
+            isAnimating = false;
+            DecodedSongs::instance().drop();
+        });
 }
 
-// Selects the first song in the list if the selected one cannot stay.
+// Selects the first song in the list if the selected one is no longer on the headset.
 void chooseSelectedSong() {
-    if (isSelectionKept() || listedSongs.empty()) {
+    if (selectedEntry() || listedSongs.empty()) {
         return;
     }
     selectedSong = listedSongs.front();
@@ -444,58 +420,55 @@ using Rows = ListW<BSML::CustomCellInfo*>;
 
 void addEntryRow(Rows& rows, const ImportEntry& entry) {
     listedSongs.push_back(entry.song);
-    rows->Add(BSML::CustomCellInfo::construct(songTitle(entry.song).title, rowDetail(entry), songCover(entry)));
+    rows->Add(BSML::CustomCellInfo::construct(entryTitle(entry).title, rowDetail(entry), entryCover(entry)));
 }
 
-// A result that is on the headset already shows its import.
-void addOnlineRow(Rows& rows, const OnlineSong& song) {
-    const std::filesystem::path path = OnlineLibrary::instance().songPath(song);
-    const bool isListedAlready = std::ranges::find(listedSongs, path) != listedSongs.end();
-    if (isListedAlready) {
+// Fills the list's rows. The selected song may be missing from them.
+void updateRows() {
+    listedSongs.clear();
+    if (isCommunityOpen()) {
+        panel.songList->data = communityRows();
         return;
     }
-    if (const ImportEntry* entry = findEntry(path)) {
-        addEntryRow(rows, *entry);
+    if (areSabersOpen()) {
+        panel.songList->data = saberRows();
         return;
     }
-    listedSongs.push_back(path);
-    rows->Add(BSML::CustomCellInfo::construct(song.title, onlineRowDetail(song), onlineCover(song)));
-}
-
-void addOnlineRows(Rows& rows) {
-    for (const OnlineSong& song : OnlineLibrary::instance().results()) {
-        addOnlineRow(rows, song);
-    }
-}
-
-void addHeadsetRows(Rows& rows) {
+    auto rows = Rows::New();
     for (const ImportEntry& entry : Importer::instance().entries()) {
         if (isListed(entry)) {
             addEntryRow(rows, entry);
         }
     }
-}
-
-// Fills the list's rows. The selected song may be missing from them, except among search results.
-void updateRows() {
-    listedSongs.clear();
-    auto rows = Rows::New();
-    if (songFilter == SongFilter::Online) {
-        addOnlineRows(rows);
-    } else {
-        addHeadsetRows(rows);
-    }
     panel.songList->data = rows;
     chooseSelectedSong();
 }
 
-void markSelectedRow() {
+std::optional<int> selectedSongRow() {
     const auto row = std::find(listedSongs.begin(), listedSongs.end(), selectedSong);
     if (row == listedSongs.end()) {
+        return std::nullopt;
+    }
+    return static_cast<int>(row - listedSongs.begin());
+}
+
+std::optional<int> selectedRow() {
+    if (isCommunityOpen()) {
+        return selectedCommunityRow();
+    }
+    if (areSabersOpen()) {
+        return selectedSaberRow();
+    }
+    return selectedSongRow();
+}
+
+void markSelectedRow() {
+    const std::optional<int> row = selectedRow();
+    if (!row) {
         panel.songList->tableView->ClearSelection();
         return;
     }
-    panel.songList->tableView->SelectCellWithIdx(static_cast<int>(row - listedSongs.begin()), false);
+    panel.songList->tableView->SelectCellWithIdx(*row, false);
 }
 
 void showSongs() {
@@ -504,11 +477,18 @@ void showSongs() {
     markSelectedRow();
 }
 
+void searchSite() {
+    if (isCommunityOpen()) {
+        CommunityLibrary::instance().search(searchText);
+    }
+    if (areSabersOpen()) {
+        searchSabers(searchText);
+    }
+}
+
 // Shows the search's or filter's songs from the top.
 void showFilteredSongs() {
-    if (songFilter == SongFilter::Online) {
-        OnlineLibrary::instance().search(searchText);
-    }
+    searchSite();
     updateRows();
     panel.songList->tableView->ReloadData();
     markSelectedRow();
@@ -523,102 +503,96 @@ void showImports() {
     showCard();
 }
 
-void playPreview() {
-    if (selectedEntry()) {
-        SongPreview::instance().play(selectedSong);
-        return;
-    }
-    if (const OnlineSong* song = selectedOnlineSong()) {
-        SongPreview::instance().play(*song);
+void showCommunityChange() {
+    if (isCommunityOpen()) {
+        showImports();
     }
 }
 
-void selectSong(int row) {
+void showSaberChange() {
+    if (areSabersOpen()) {
+        showImports();
+    }
+}
+
+// The headset's songs may change at any time without the pages of the site needing it.
+void showSongChange() {
+    if (!isCommunityOpen() && !areSabersOpen()) {
+        showImports();
+    }
+}
+
+void prepareCovers() {
+    std::vector<std::filesystem::path> songs;
+    for (const ImportEntry& entry : Importer::instance().entries()) {
+        if (!isAccountOnly(entry)) {
+            songs.push_back(entry.song);
+        }
+    }
+    SongCovers::instance().prepare(songs);
+}
+
+// The player may want a level for the song next.
+void decodeAhead() {
+    const ImportEntry* entry = selectedEntry();
+    if (!entry || entry->state == ImportState::Ready || entry->state == ImportState::Importing) {
+        DecodedSongs::instance().drop();
+        return;
+    }
+    DecodedSongs::instance().prepare(entry->song);
+}
+
+void selectRow(int row) {
+    if (isCommunityOpen()) {
+        selectCommunityRow(row);
+        return;
+    }
+    if (areSabersOpen()) {
+        selectSaberRow(row);
+        return;
+    }
     if (row < 0 || row >= static_cast<int>(listedSongs.size())) {
         return;
     }
     selectedSong = listedSongs[row];
     notice.clear();
-    playPreview();
+    SongPreview::instance().play(selectedSong);
+    decodeAhead();
     showCard();
 }
 
 void showNotice(const std::string& text) {
     notice = text;
-    showStatus();
+    if (panel.viewController) {
+        showCard();
+    }
 }
 
 void playSelectedSong() {
     const Importer& importer = Importer::instance();
-    playLevel(importer.levelFolder(selectedSong), importer.difficulty(), showNotice);
-}
-
-void downloadOrCancel(const OnlineSong& song) {
-    OnlineLibrary& library = OnlineLibrary::instance();
-    const Download* download = library.findDownload(song);
-    if (download && download->state != DownloadState::Failed) {
-        library.cancelDownload(song);
-        return;
-    }
-    // Asking YouTube for the same song twice at once makes refusals likelier.
-    SongPreview::instance().stopLoading();
-    library.download(song);
-}
-
-// The card's button for songs that cannot be played yet.
-void obtainSelectedSong() {
     const ImportEntry* entry = selectedEntry();
-    const OnlineSong* onlineSong = selectedOnlineSong();
-    if (!entry && onlineSong) {
-        downloadOrCancel(*onlineSong);
-        return;
-    }
     if (!entry) {
         return;
     }
-    if (entry->state == ImportState::Importing) {
-        Importer::instance().skipCurrent();
-        return;
-    }
+    playLevel(importer.levelFolder(selectedSong), importer.difficulty(*entry), showNotice);
+}
+
+void generateSelectedSong() {
     notice.clear();
     Importer::instance().importNow(selectedSong);
 }
 
-HMUI::CurvedTextMeshPro* addText(UnityEngine::Transform* root, float fontSize, const Box& box, UnityEngine::Color color) {
-    auto* label = BSML::Lite::CreateText(root, "", TMPro::FontStyles::Normal, fontSize);
-    place(label->get_rectTransform(), box);
-    label->set_color(color);
-    label->set_alignment(TMPro::TextAlignmentOptions::Center);
-    label->set_overflowMode(TMPro::TextOverflowModes::Ellipsis);
-    return label;
-}
-
-HMUI::ImageView* addImage(UnityEngine::Transform* root, UnityEngine::Sprite* sprite, const Box& box, UnityEngine::Color color) {
-    auto* image = BSML::Lite::CreateImage(root, sprite);
-    place(image->get_rectTransform(), box);
-    image->set_color(color);
-    return image;
-}
-
-struct SegmentsTag : BSML::TextSegmentedControlTag {
-    using BSML::TextSegmentedControlTag::CreateObject;
-};
-
-void addSegments(UnityEngine::Transform* root, const std::vector<std::string_view>& names, int selected, const Box& box,
-                 const std::function<void(int)>& onSelected) {
-    auto object = SegmentsTag{}.CreateObject(root);
-    auto control = object->GetComponent<HMUI::TextSegmentedControl*>();
-    place(object->get_transform().cast<UnityEngine::RectTransform>(), box);
-
-    auto texts = ListW<StringW>::New();
-    for (std::string_view name : names) {
-        texts->Add(name);
+void cancelSelectedSong() {
+    const ImportEntry* entry = selectedEntry();
+    if (entry && entry->state == ImportState::Importing) {
+        Importer::instance().skipCurrent();
     }
-    control->SetTexts(*reinterpret_cast<System::Collections::Generic::List_1<StringW>*>(texts.convert()), nullptr);
-    control->SelectCellWithNumber(selected);
-    control->add_didSelectCellEvent(custom_types::MakeDelegate<System::Action_2<UnityW<HMUI::SegmentedControl>, int>*>(
-        std::function<void(UnityW<HMUI::SegmentedControl>, int)>(
-            [onSelected](UnityW<HMUI::SegmentedControl>, int index) { onSelected(index); })));
+}
+
+void showAccountChange() {
+    if (isMenuOpen()) {
+        showAccountSection();
+    }
 }
 
 void addSearch(UnityEngine::Transform* root) {
@@ -631,10 +605,14 @@ void addSearch(UnityEngine::Transform* root) {
 }
 
 void addFilter(UnityEngine::Transform* root) {
-    addSegments(root, {"All", "Playable", "Not played", "YouTube"}, static_cast<int>(songFilter), filterBox, [](int index) {
+    const std::vector<std::string_view> names{"All", "Playable", "Not played", "Community", "Sabers"};
+    auto* filter = addSegments(root, names, static_cast<int>(songFilter), filterBox, [](int index) {
         songFilter = static_cast<SongFilter>(index);
         showFilteredSongs();
     });
+    // Five names are too wide at the usual size, which is only read when they are set.
+    filter->_fontSize = filterFontSize;
+    setSegments(filter, names, static_cast<int>(songFilter));
 }
 
 void addDifficulty(UnityEngine::Transform* root) {
@@ -647,163 +625,92 @@ void addDifficulty(UnityEngine::Transform* root) {
                 });
 }
 
-struct ExtraSwitch {
-    const char* name;
-    bool ExtraSwitches::* isOn;
-};
-
-constexpr std::array<ExtraSwitch, 5> extraSwitches{{
-    {"Arcs", &ExtraSwitches::arcs},
-    {"Chains", &ExtraSwitches::chains},
-    {"Bombs", &ExtraSwitches::bombs},
-    {"Walls", &ExtraSwitches::walls},
-    {"Lights", &ExtraSwitches::lights},
-}};
-
-// Struck through when off, so that it does not depend on colour alone.
-void showSwitch(BSML::ClickableText* label, bool isOn) {
-    UnityEngine::Color color = offColor;
-    TMPro::FontStyles style = TMPro::FontStyles::Strikethrough;
-    if (isOn) {
-        color = activeColor;
-        style = TMPro::FontStyles::Normal;
-    }
-    label->set_defaultColor(color);
-    label->set_fontStyle(style);
-    label->UpdateHighlight();
-}
-
-void toggleSwitch(std::size_t index) {
-    notice.clear();
-    LevelSettings settings = Importer::instance().chosenSettings();
-    bool& isOn = settings.extras.*extraSwitches[index].isOn;
-    isOn = !isOn;
-    showSwitch(panel.switchTexts[index], isOn);
-    Importer::instance().setSettings(settings);
-}
-
-void addSwitches(UnityEngine::Transform* root) {
-    const float width = switchesBox.width / extraSwitches.size();
-    const float left = switchesBox.x - switchesBox.width / 2;
-    for (std::size_t index = 0; index < extraSwitches.size(); index++) {
-        auto* label = BSML::Lite::CreateClickableText(root, extraSwitches[index].name, TMPro::FontStyles::Normal, 3.6f,
-                                                      [index] { toggleSwitch(index); });
-        place(label->get_rectTransform(), {left + width * (index + 0.5f), switchesBox.y, width, switchesBox.height});
-        label->set_alignment(TMPro::TextAlignmentOptions::Center);
-        label->set_overflowMode(TMPro::TextOverflowModes::Overflow);
-        panel.switchTexts[index] = label;
-        showSwitch(label, Importer::instance().chosenSettings().extras.*extraSwitches[index].isOn);
-    }
-}
-
-void showStage() {
-    const std::optional<Stage> stage = Importer::instance().chosenSettings().stage;
-    if (!stage) {
-        panel.stageText->set_text("Auto stage");
-        return;
-    }
-    panel.stageText->set_text(std::string(stageName(*stage)));
-}
-
-// The automatic choice comes before the first stage.
-void changeStage(int step) {
-    notice.clear();
-    LevelSettings settings = Importer::instance().chosenSettings();
-    constexpr int choiceCount = static_cast<int>(allStages.size()) + 1;
-    int choice = 0;
-    if (settings.stage) {
-        choice = 1 + static_cast<int>(*settings.stage);
-    }
-    choice = (choice + step + choiceCount) % choiceCount;
-    settings.stage.reset();
-    if (choice > 0) {
-        settings.stage = allStages.at(choice - 1);
-    }
-    Importer::instance().setSettings(settings);
-    showStage();
-}
-
-void addStageStep(UnityEngine::Transform* root, const std::string& arrow, int step, const Box& box) {
-    auto* label = BSML::Lite::CreateClickableText(root, arrow, TMPro::FontStyles::Normal, 4.5f, [step] { changeStage(step); });
-    place(label->get_rectTransform(), box);
-    label->set_alignment(TMPro::TextAlignmentOptions::Center);
-    label->set_overflowMode(TMPro::TextOverflowModes::Overflow);
-}
-
-void addStage(UnityEngine::Transform* root) {
-    addStageStep(root, "<", -1, previousStageBox);
-    panel.stageText = addText(root, 3.2f, stageBox, activeColor);
-    addStageStep(root, ">", 1, nextStageBox);
-    showStage();
-}
-
 void addSongList(UnityEngine::Transform* root) {
-    panel.songList = BSML::Lite::CreateScrollableList(root, {listBox.width, listBox.height}, selectSong);
+    panel.songList = BSML::Lite::CreateScrollableList(root, {listBox.width, listBox.height}, selectRow);
     // The list sits in a column with its page buttons.
     place(panel.songList->get_transform()->get_parent().cast<UnityEngine::RectTransform>(), listBox);
 }
 
-void addCard(UnityEngine::Transform* root) {
-    auto card = UnityEngine::GameObject::New_ctor("AutoChartCard");
-    card->get_transform()->SetParent(root, false);
-    place(card->AddComponent<UnityEngine::RectTransform*>(), cardBox);
-    card->AddComponent<BSML::Backgroundable*>()->ApplyBackground("round-rect-panel");
+void addSongPart(UnityEngine::Transform* root) {
+    panel.songPart = addPart(root, "AutoChartSong");
+    UnityEngine::Transform* part = panel.songPart->get_transform();
+    panel.cover = addImage(part, loadSprite(paths::defaultCover), coverBox, activeColor);
+    panel.titleText = addText(part, titleFontSize, titleBox, activeColor);
+    panel.artistText = addText(part, artistFontSize, artistBox, mutedColor);
 }
 
-void addActions(UnityEngine::Transform* root) {
-    const UnityEngine::Vector2 position{actionBox.x, actionBox.y};
-    const UnityEngine::Vector2 size{actionBox.width, actionBox.height};
-    panel.playButton = BSML::Lite::CreateUIButton(root, "Play", "PlayButton", position, size, playSelectedSong);
-    panel.importButton = BSML::Lite::CreateUIButton(root, "Import now", position, size, obtainSelectedSong);
-    place(panel.playButton->get_transform().cast<UnityEngine::RectTransform>(), actionBox);
-    place(panel.importButton->get_transform().cast<UnityEngine::RectTransform>(), actionBox);
+void addChoicePart(UnityEngine::Transform* root) {
+    panel.choicePart = addPart(root, "AutoChartChoice");
+    UnityEngine::Transform* part = panel.choicePart->get_transform();
+    panel.statusText = addText(part, statusFontSize, statusBox, mutedColor);
+    addDifficulty(part);
+    panel.playButton = addMainButton(part, "Play", playSelectedSong);
+    panel.generateButton = addMainButton(part, "Generate", generateSelectedSong);
+}
+
+void addProgressPart(UnityEngine::Transform* root) {
+    panel.progressPart = addPart(root, "AutoChartProgress");
+    UnityEngine::Transform* part = panel.progressPart->get_transform();
+    panel.clockText = addText(part, 9, clockBox, activeColor);
+    panel.stepText = addText(part, 3.6f, stepBox, mutedColor);
+    panel.progressBar = addProgressBar(part, progressBox);
+    addSmallButton(part, "Cancel", cancelBox, cancelSelectedSong);
 }
 
 void buildPanel(HMUI::ViewController* viewController) {
     panel.viewController = viewController;
     UnityEngine::Transform* root = viewController->get_transform();
-    UnityEngine::Sprite* whitePixel = BSML::Utilities::ImageResources::GetWhitePixel();
-
     addSearch(root);
     addFilter(root);
     addSongList(root);
-    addCard(root);
-    panel.cover = addImage(root, loadSprite(paths::defaultCover), coverBox, {1, 1, 1, 1});
-    panel.titleText = addText(root, 5.5f, titleBox, {1, 1, 1, 1});
-    panel.artistText = addText(root, 3.6f, artistBox, mutedColor);
-    addDifficulty(root);
-    addSwitches(root);
-    addStage(root);
-    addActions(root);
-    panel.statusText = addText(root, 3.0f, statusBox, mutedColor);
-    panel.progressTrack = addImage(root, whitePixel, progressBox, trackColor);
-    panel.progressFill = addImage(root, whitePixel, progressBox, fillColor);
+    addBackground(root, cardBox);
+    addSongPart(root);
+    addChoicePart(root);
+    addProgressPart(root);
+    buildCommunityCard(root);
+    buildSaberCard(root);
 }
 
-void didActivate(HMUI::ViewController* viewController, bool firstActivation, bool addedToHierarchy, bool) {
+}
+
+HMUI::ViewController* createSidePanel() {
+    auto* viewController = BSML::Helpers::CreateViewController<HMUI::ViewController*>();
+    UnityEngine::Transform* root = viewController->get_transform();
+    addBackground(root, sidePanelBox);
+    buildAccountSection(root);
+    buildLevelOptions(root, [] { notice.clear(); });
+    return viewController;
+}
+
+void activateMenu(HMUI::ViewController* viewController, bool firstActivation, bool addedToHierarchy) {
     logger.info("Menu opened, first activation: {}", firstActivation);
     if (firstActivation) {
         buildPanel(viewController);
-        JobRunner::instance().onStatusChanged = showStatus;
-        Importer::instance().onChanged = showImports;
-        OnlineLibrary::instance().onChanged = showImports;
-        OnlineLibrary::instance().onDownloadProgress(showStatus);
-        SongPreview::instance().onChanged = showStatus;
+        Importer::instance().onChanged = showSongChange;
+        SongCovers::instance().onChanged = showSongChange;
+        CommunityLibrary::instance().onChanged = showCommunityChange;
+        SaberLibrary::instance().onChanged = showSaberChange;
+        SaberPictures::instance().onTaken = showSaberChange;
+        Account::instance().onChanged = showAccountChange;
     }
     // After a level the panel comes back without being added again, and the notice holds the result.
     if (addedToHierarchy) {
         notice.clear();
+        clearCommunityNotice();
+        searchSite();
     }
     Importer::instance().rescan();
+    prepareCovers();
     showSongs();
     showCard();
+    showAccountSection();
+    animate();
     resumeBackgroundWork();
 }
 
-}
-
 void registerMenu() {
-    BSML::Register::RegisterMainMenuViewControllerMethod("AutoChart", "AutoChart", "Songs become levels on their own", didActivate);
+    custom_types::Register::AutoRegister();
+    BSML::Register::RegisterMainMenu<AutoChart::MenuFlowCoordinator*>("AutoChart", "Turn your music into levels");
 }
 
 bool isMenuOpen() {
