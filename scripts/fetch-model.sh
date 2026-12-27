@@ -5,7 +5,7 @@ set -euo pipefail
 projectRoot="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 modelDirectory="$projectRoot/models/beat-saber"
 archiveUrl="https://github.com/Letsmoe/AutoChart/releases/download/v0.1.0/autochart-model.zip"
-archiveChecksum="7f410dd43b3759daba25cb772685ef5536feaff1f651cdd33f9da3eaa63665c2"
+archiveChecksum="70c0c92d011d550ac0d83f199b057b65e1d4af65f3b3ecb9686f628178c1df2a"
 archivePath="$projectRoot/.tools/downloads/model/$archiveChecksum.zip"
 
 mkdir -p "$modelDirectory"
