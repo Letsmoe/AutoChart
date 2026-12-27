@@ -9,6 +9,33 @@ namespace {
 // Closing the game during an import is normal once; a song that crashes the game does it every time.
 constexpr int maxUnfinishedStarts = 2;
 
+bool needsLevel(const ImportEntry& entry) {
+    return entry.state != ImportState::Ready && entry.state != ImportState::Importing;
+}
+
+}
+
+bool isAccountOnly(const ImportEntry& entry) {
+    return entry.accountLevel && entry.accountLevel->song == entry.song;
+}
+
+SongTitle entryTitle(const ImportEntry& entry) {
+    if (isAccountOnly(entry)) {
+        return SongTitle{entry.accountLevel->songName, entry.accountLevel->songAuthorName};
+    }
+    return songTitle(entry.song);
+}
+
+std::set<std::string> importedLevelNames(const std::filesystem::path& journalFile) {
+    std::set<std::string> names;
+    std::ifstream file(journalFile);
+    const std::string imported = "imported ";
+    for (std::string line; std::getline(file, line);) {
+        if (line.starts_with(imported)) {
+            names.insert(line.substr(imported.size()));
+        }
+    }
+    return names;
 }
 
 ImportQueue::ImportQueue(std::filesystem::path levelsRoot, std::filesystem::path journalFile, const LevelSettings& settings)
@@ -21,13 +48,9 @@ void ImportQueue::setSettings(const LevelSettings& settings) {
         return;
     }
     levelSettings = settings;
-    std::vector<std::filesystem::path> songs;
-    for (const ImportEntry& entry : songEntries) {
-        songs.push_back(entry.song);
-    }
     // Failures belong to the levels with the other settings.
     songEntries.clear();
-    setSongs(songs);
+    setSongs(std::vector(songFiles));
 }
 
 void ImportQueue::setSongs(const std::vector<std::filesystem::path>& songs) {
@@ -35,10 +58,57 @@ void ImportQueue::setSongs(const std::vector<std::filesystem::path>& songs) {
     for (const std::filesystem::path& song : songs) {
         updated.push_back(entryFor(song));
     }
+    const std::vector<bool> isClaimed = claimAccountLevels(updated);
+    for (std::size_t index = 0; index < accountLevels.size(); index++) {
+        const AccountLevel& level = accountLevels[index];
+        if (level.isPresent() && !isClaimed[index]) {
+            updated.push_back({level.song, ImportState::Ready, "", level});
+        }
+    }
+    songFiles = songs;
     songEntries = std::move(updated);
 }
 
+std::vector<bool> ImportQueue::claimAccountLevels(std::vector<ImportEntry>& entries) const {
+    std::vector<bool> isClaimed(accountLevels.size(), false);
+    for (ImportEntry& entry : entries) {
+        claimAccountLevel(entry, isClaimed);
+        markDeletedAccountLevel(entry);
+    }
+    return isClaimed;
+}
+
+void ImportQueue::claimAccountLevel(ImportEntry& entry, std::vector<bool>& isClaimed) const {
+    if (!needsLevel(entry)) {
+        return;
+    }
+    for (std::size_t index = 0; index < accountLevels.size(); index++) {
+        const AccountLevel& level = accountLevels[index];
+        if (level.isPresent() && !isClaimed[index] && isLevelOfSong(level, entry.song)) {
+            entry = {entry.song, ImportState::Ready, "", level};
+            isClaimed[index] = true;
+            return;
+        }
+    }
+}
+
+// A level the player deleted is not made again on its own.
+void ImportQueue::markDeletedAccountLevel(ImportEntry& entry) const {
+    if (entry.state != ImportState::Waiting || entry.song == requestedSong) {
+        return;
+    }
+    const bool isDeleted = std::ranges::any_of(
+        accountLevels, [&](const AccountLevel& level) { return !level.isPresent() && isLevelOfSong(level, entry.song); });
+    if (isDeleted) {
+        entry.state = ImportState::Removed;
+    }
+}
+
 std::filesystem::path ImportQueue::levelFolder(const std::filesystem::path& song) const {
+    const auto entry = std::ranges::find(songEntries, song, &ImportEntry::song);
+    if (entry != songEntries.end() && entry->accountLevel) {
+        return entry->accountLevel->folder;
+    }
     return levelsRoot / levelFolderName(song, levelSettings);
 }
 

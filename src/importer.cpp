@@ -5,9 +5,9 @@
 #include "autochart/level_writer.hpp"
 #include "autochart/song_library.hpp"
 #include "cover_art.hpp"
+#include "decoded_songs.hpp"
 #include "level_player.hpp"
 #include "main.hpp"
-#include "media_decoder.hpp"
 #include "menu.hpp"
 #include "paths.hpp"
 #include "thermal_status.hpp"
@@ -33,7 +33,12 @@ constexpr int hotThermalStatus = 3;
 constexpr float coolDownSeconds = 60;
 constexpr Difficulty defaultDifficulty = Difficulty::Normal;
 
-std::string importSong(const std::filesystem::path& song, const LevelSettings& settings, const std::filesystem::path& levelFolder,
+double secondsSince(std::chrono::steady_clock::time_point started) {
+    return std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+}
+
+// Returns how many notes the level has.
+std::size_t importSong(const std::filesystem::path& song, const LevelSettings& settings, const std::filesystem::path& levelFolder,
                        const CancellationToken& cancellation, const ProgressCallback& reportProgress) {
     const std::filesystem::path temporaryDirectory = paths::emptyTemporaryDirectory();
     reportProgress("Loading the model", 0);
@@ -49,7 +54,7 @@ std::string importSong(const std::filesystem::path& song, const LevelSettings& s
         .coverPixels = coverPixels(cover),
         .stage = settings.stage,
     };
-    MediaDecoder decoder;
+    PreparedDecoder decoder;
     const GenerationResult result = generateLevel(request, decoder, *model, FixedTempoFitter(), cancellation, reportProgress);
     cancellation.throwIfCancelled();
 
@@ -57,11 +62,11 @@ std::string importSong(const std::filesystem::path& song, const LevelSettings& s
     const ModelTimings& timings = result.timings.model;
     logger.info(
         "Wrote {} with {} notes on {} in {:.1f} s (decode {:.2f}, resample {:.2f}, mel {:.2f}, encoder {:.2f}, "
-        "decoder {:.2f}, extras {:.2f}, lights {:.2f}, write {:.2f})",
+        "decoder {:.2f}, extras {:.2f}, lights {:.2f}, write {:.2f}; song file {:.2f} alongside)",
         level.string(), result.noteCount, stageName(result.stage), result.timings.totalSeconds, result.timings.decodeSeconds,
         timings.resampleSeconds, timings.melSeconds, timings.encoderSeconds, timings.decoderSeconds, timings.extrasSeconds,
-        timings.lightsSeconds, result.timings.writeSeconds);
-    return "Imported.";
+        timings.lightsSeconds, result.timings.writeSeconds, result.timings.audioEncodeSeconds);
+    return result.noteCount;
 }
 
 Difficulty savedDifficulty() {
@@ -128,7 +133,15 @@ Importer::Importer()
       queue(levelsRoot, paths::importJournal, savedSettings()),
       wantedSettings(queue.settings()) {}
 
+Difficulty Importer::difficulty(const ImportEntry& entry) const {
+    if (entry.accountLevel) {
+        return closestDifficulty(entry.accountLevel->difficulties, difficulty());
+    }
+    return difficulty();
+}
+
 void Importer::rescan() {
+    findAccountLevels();
     findNewSongs();
     loadFinishedLevels();
     notify();
@@ -141,18 +154,19 @@ void Importer::resume() {
 
 void Importer::pause() {
     isPaused = true;
+    // The time until the queue goes on is not the generator's.
+    requestedAt.reset();
     JobRunner::instance().cancel();
 }
 
-void Importer::addSong(const std::filesystem::path& song) {
-    findNewSongs();
-    queue.request(song);
-    notify();
-    continueQueue();
+void Importer::loadAddedLevel() {
+    hasUnloadedLevels = true;
+    loadWhileInMenu();
 }
 
 void Importer::importNow(const std::filesystem::path& song) {
     queue.request(song);
+    requestedAt = Clock::now();
     // The running import goes back to waiting and the requested one follows.
     JobRunner::instance().cancel();
     notify();
@@ -180,12 +194,43 @@ bool Importer::isImporting() const {
     return std::ranges::any_of(queue.entries(), [](const ImportEntry& entry) { return entry.state == ImportState::Importing; });
 }
 
+bool Importer::isGenerating(const std::filesystem::path& song) const {
+    if (song == loadingSong || isAwaited(song)) {
+        return true;
+    }
+    return std::ranges::any_of(queue.entries(),
+                               [&](const ImportEntry& entry) { return entry.song == song && entry.state == ImportState::Importing; });
+}
+
+double Importer::generatingSeconds(const std::filesystem::path& song) const {
+    if (song == loadingSong) {
+        return secondsSince(loadingSongStartedAt);
+    }
+    if (isAwaited(song)) {
+        return secondsSince(*requestedAt);
+    }
+    return secondsSince(startedAt);
+}
+
+std::optional<GenerationSummary> Importer::summary(const std::filesystem::path& song) const {
+    const auto found = summaries.find(queue.levelFolder(song));
+    if (found == summaries.end()) {
+        return std::nullopt;
+    }
+    return found->second;
+}
+
+// Whether the player asked for the song and nothing keeps it from being made.
+bool Importer::isAwaited(const std::filesystem::path& song) const {
+    return requestedAt && !storageIsLow && queue.isRequested(song);
+}
+
 std::string Importer::obstacle() const {
     if (storageIsLow) {
-        return "Free up storage to import: less than 1 GB is left";
+        return "Free up storage first: less than 1 GB is left";
     }
     if (isCoolingDown) {
-        return "Paused while the headset is hot. Import now still works";
+        return "The queue rests while the headset is hot";
     }
     return "";
 }
@@ -205,19 +250,45 @@ void Importer::continueQueue() {
     }
     logger.info("Importing {} into {}", song->string(), queue.levelFolder(*song).filename().string());
     isSkipping = false;
+    startedAt = Clock::now();
+    if (isAwaited(*song)) {
+        startedAt = *requestedAt;
+    }
     queue.started(*song);
+    const auto level =
+        std::make_shared<FinishedLevel>(FinishedLevel{.song = *song, .folder = queue.levelFolder(*song), .started = startedAt});
     JobRunner::instance().start(
-        [song = *song, settings = queue.settings(), folder = queue.levelFolder(*song)](const CancellationToken& cancellation,
-                                                                                       const ProgressCallback& reportProgress) {
-            return importSong(song, settings, folder, cancellation, reportProgress);
+        [level, settings = queue.settings()](const CancellationToken& cancellation, const ProgressCallback& reportProgress) {
+            level->noteCount = importSong(level->song, settings, level->folder, cancellation, reportProgress);
+            return std::string("Loading the level");
         },
-        [this, song = *song](JobOutcome outcome, const std::string& text) { finish(song, outcome, text); });
+        [this, level](JobOutcome outcome, const std::string& text) { finish(*level, outcome, text); });
     notify();
+}
+
+// The level is ready once the game has loaded it.
+void Importer::awaitLoading(const FinishedLevel& level) {
+    loadingSong = level.song;
+    loadingSongStartedAt = level.started;
+    BSML::MainThreadScheduler::ScheduleUntil([] { return !SongCore::API::Loading::AreSongsRefreshing(); },
+                                             [this, level] {
+                                                 summaries[level.folder] = {secondsSince(level.started), level.noteCount};
+                                                 logger.info("{} was ready after {:.1f} s", level.song.string(),
+                                                             secondsSince(level.started));
+                                                 if (loadingSong == level.song) {
+                                                     loadingSong.clear();
+                                                 }
+                                                 notify();
+                                             });
 }
 
 void Importer::findNewSongs() {
     queue.setSongs(findSongs({paths::songDirectory, paths::musicDirectory}));
     logger.info("Found {} songs", queue.entries().size());
+}
+
+void Importer::findAccountLevels() {
+    queue.setAccountLevels(accountLevels(paths::dataDirectory, levelsRoot, importedLevelNames(paths::importJournal)));
 }
 
 bool Importer::findObstacle(bool isRequested) {
@@ -243,15 +314,24 @@ void Importer::waitToCoolDown() {
     });
 }
 
-void Importer::finish(const std::filesystem::path& song, JobOutcome outcome, const std::string& text) {
-    applyOutcome(song, outcome, text);
+void Importer::finish(const FinishedLevel& level, JobOutcome outcome, const std::string& text) {
+    applyOutcome(level.song, outcome, text);
+    if (outcome != JobOutcome::Cancelled || isSkipping) {
+        stopWaitingFor(level.song);
+    }
     queue.setSettings(wantedSettings);
-    // A refresh while the player browses levels would move their selection.
-    if (isMenuOpen() || isMainMenuOpen()) {
-        loadFinishedLevels();
+    loadWhileInMenu();
+    if (outcome == JobOutcome::Succeeded) {
+        awaitLoading(level);
     }
     notify();
     continueQueue();
+}
+
+void Importer::stopWaitingFor(const std::filesystem::path& song) {
+    if (queue.isRequested(song)) {
+        requestedAt.reset();
+    }
 }
 
 void Importer::applyOutcome(const std::filesystem::path& song, JobOutcome outcome, const std::string& text) {
@@ -265,10 +345,17 @@ void Importer::applyOutcome(const std::filesystem::path& song, JobOutcome outcom
         return;
     }
     if (isSkipping) {
-        queue.failed(song, "Skipped until the game restarts.");
+        queue.failed(song, "Cancelled. Generate it whenever you like");
         return;
     }
     queue.interrupted(song);
+}
+
+// A refresh while the player browses levels would move their selection.
+void Importer::loadWhileInMenu() {
+    if (isMenuOpen() || isMainMenuOpen()) {
+        loadFinishedLevels();
+    }
 }
 
 void Importer::loadFinishedLevels() {

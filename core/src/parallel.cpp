@@ -38,6 +38,10 @@ struct SharedWork {
 
 }
 
+std::launch besideCaller() {
+    return std::launch::async;
+}
+
 void runInParallel(std::size_t taskCount, int workerCount, const std::function<void(std::size_t)>& task) {
     SharedWork shared{.taskCount = taskCount, .task = task};
     std::vector<std::thread> helpers;

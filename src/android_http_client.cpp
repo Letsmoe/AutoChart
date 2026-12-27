@@ -49,17 +49,22 @@ void setHeader(const Connection& connection, const std::string& name, const std:
              javaString(connection.environment, name), javaString(connection.environment, value));
 }
 
-void sendBody(const Connection& connection, const std::string& body) {
+void sendBody(const Connection& connection, const std::string& body, const CancellationToken& cancellation) {
     JNIEnv* environment = connection.environment;
     const jsize size = static_cast<jsize>(body.size());
-    const jbyteArray bytes = environment->NewByteArray(size);
-    checkedResult(environment, bytes, "NewByteArray");
-    environment->SetByteArrayRegion(bytes, 0, size, reinterpret_cast<const jbyte*>(body.data()));
-
     callVoid(environment, connection.object, "setDoOutput", "(Z)V", JNI_TRUE);
     callVoid(environment, connection.object, "setFixedLengthStreamingMode", "(I)V", size);
     const jobject stream = callObject(environment, connection.object, "getOutputStream", "()Ljava/io/OutputStream;");
-    callVoid(environment, stream, "write", "([B)V", bytes);
+    const jmethodID write = methodOf(environment, stream, "write", "([BII)V");
+    const jbyteArray buffer = environment->NewByteArray(partBytes);
+    checkedResult(environment, buffer, "NewByteArray");
+    for (jsize start = 0; start < size; start += partBytes) {
+        cancellation.throwIfCancelled();
+        const jsize count = std::min(partBytes, size - start);
+        environment->SetByteArrayRegion(buffer, 0, count, reinterpret_cast<const jbyte*>(body.data() + start));
+        environment->CallVoidMethod(stream, write, buffer, 0, count);
+        throwPendingException(environment, "write");
+    }
     callVoid(environment, stream, "close", "()V");
 }
 
@@ -94,7 +99,7 @@ int exchange(JNIEnv* environment, const HttpRequest& request, const BodyReceiver
         setHeader(connection, name, value);
     }
     if (!request.body.empty()) {
-        sendBody(connection, request.body);
+        sendBody(connection, request.body, cancellation);
     }
     cancellation.throwIfCancelled();
     const int status = callInt(environment, connection.object, "getResponseCode");
@@ -114,7 +119,7 @@ int AndroidHttpClient::send(const HttpRequest& request, const BodyReceiver& rece
     } catch (const JavaFailure& failure) {
         cancellation.throwIfCancelled();
         logger.error("Request failed: {}", failure.what());
-        throw UserError("No connection to YouTube Music. Check the headset's Wi-Fi.");
+        throw UserError("No connection. Check the headset's Wi-Fi");
     }
 }
 

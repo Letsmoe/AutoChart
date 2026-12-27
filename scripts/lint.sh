@@ -17,13 +17,13 @@ sources() {
 }
 
 checkFormat() {
-    find core include src tests tools \( -name '*.cpp' -o -name '*.hpp' \) -print0 | xargs -0 "${clangFormat[@]}" --dry-run -Werror
+    find core decoration include src tests tools \( -name '*.cpp' -o -name '*.hpp' \) -print0 | xargs -0 "${clangFormat[@]}" --dry-run -Werror
     "${ruff[@]}" format --check scripts
     "${prettier[@]}" --check .
 }
 
 fixFormat() {
-    find core include src tests tools \( -name '*.cpp' -o -name '*.hpp' \) -print0 | xargs -0 "${clangFormat[@]}" -i
+    find core decoration include src tests tools \( -name '*.cpp' -o -name '*.hpp' \) -print0 | xargs -0 "${clangFormat[@]}" -i
     "${ruff[@]}" format scripts
     "${prettier[@]}" --write .
 }
@@ -49,7 +49,7 @@ case "${1:-} ${2:-}" in
     "format ") checkFormat ;;
     "format --fix") fixFormat ;;
     "scripts ") checkScripts ;;
-    "core ") checkCpp build/host core/src tests tools ;;
+    "core ") checkCpp build/host core/src decoration/src tests tools ;;
     "game ") checkCpp build/android src ;;
     *)
         echo "usage: $0 format [--fix] | scripts | core | game" >&2

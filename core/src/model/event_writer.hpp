@@ -18,7 +18,7 @@ std::vector<LightEvent> lightSong(SongMemory& memory, int songFrames, const Song
 
 // Arcs, chains, bombs and walls for a finished chart.
 ChartExtras addExtras(const std::vector<Instant>& instants, Difficulty difficulty, SongMemory& memory, int songFrames,
-                      const ExtraSwitches& switches, const Manifest& manifest, EventGraphs& graphs, const CancellationToken& cancellation,
-                      unsigned seed);
+                      const ExtraSwitches& switches, const ExtraAmounts& amounts, const Manifest& manifest, EventGraphs& graphs,
+                      const CancellationToken& cancellation, unsigned seed);
 
 }

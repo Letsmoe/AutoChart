@@ -282,7 +282,7 @@ TEST(aContinuationOnlyWritesItsSpan) {
     const auto isInside = [](const Instant& instant) { return instant.frame >= firstFrame && instant.frame < endFrame; };
     std::vector<Instant> given = before;
     std::erase_if(given, isInside);
-    ChartRequest request{{Difficulty::Expert}, {}, 1000, Continuation{given, firstFrame, endFrame, given, {}}};
+    ChartRequest request{{Difficulty::Expert}, {}, 1000, {}, Continuation{given, firstFrame, endFrame, given, {}}};
     std::vector<Instant> after = model->generate(audio, request, context).charts.front().instants;
 
     const auto writtenCount = std::ranges::count_if(after, isInside);

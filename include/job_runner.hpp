@@ -34,9 +34,6 @@ public:
     void cancel();
     JobStatus status();
 
-    // Called on the main thread after the status changed. Set from the main thread only.
-    std::function<void()> onStatusChanged;
-
 private:
     struct Ending {
         JobOutcome outcome;

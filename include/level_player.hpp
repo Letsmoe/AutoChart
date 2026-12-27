@@ -4,16 +4,10 @@
 
 #include <filesystem>
 #include <functional>
-#include <optional>
 #include <string>
 
 // Main thread only.
 namespace autochart {
-
-struct BestScore {
-    int score = 0;
-    std::string rank;
-};
 
 // Makes SongCore load the levels it does not know yet.
 void loadNewLevels();
@@ -24,7 +18,7 @@ void playLevel(const std::filesystem::path& levelFolder, Difficulty difficulty, 
 
 bool wasPlayed(const std::filesystem::path& levelFolder, Difficulty difficulty);
 
-// Empty until the level was cleared once.
-std::optional<BestScore> bestScore(const std::filesystem::path& levelFolder, Difficulty difficulty);
+// The best score, or that there is none yet.
+std::string scoreText(const std::filesystem::path& levelFolder, Difficulty difficulty);
 
 }

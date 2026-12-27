@@ -1,10 +1,8 @@
 #include "song_preview.hpp"
 
-#include "autochart/level_writer.hpp"
 #include "main.hpp"
 #include "media_decoder.hpp"
 #include "menu.hpp"
-#include "paths.hpp"
 
 #include "beatsaber-hook/shared/safeptr.hpp"
 #include "bsml/shared/BSML/MainThreadScheduler.hpp"
@@ -59,22 +57,16 @@ SongPreview& SongPreview::instance() {
     return preview;
 }
 
-SongPreview::SongPreview() {
-    std::error_code failure;
-    std::filesystem::remove_all(paths::onlinePreviewDirectory, failure);
-    std::filesystem::create_directories(paths::onlinePreviewDirectory, failure);
-}
-
 void SongPreview::play(const std::filesystem::path& song) {
-    start({.file = song, .onlineSong = std::nullopt});
-}
-
-void SongPreview::play(const OnlineSong& song) {
-    start({.file = downloadPath(song), .onlineSong = song});
+    wanted = song;
+    loader.cancel();
+    continueLoading();
+    stopWithMenu();
 }
 
 void SongPreview::stop() {
-    stopLoading();
+    wanted.reset();
+    loader.cancel();
     // While a level starts the player is switched off, and the menu music must stay off with it.
     if (GlobalNamespace::SongPreviewPlayer* player = previewPlayer(); player->get_isActiveAndEnabled()) {
         player->CrossfadeToDefault();
@@ -93,33 +85,6 @@ void SongPreview::stopWithMenu() {
                                              });
 }
 
-std::string SongPreview::message() const {
-    if (wanted) {
-        return "Loading the preview";
-    }
-    if (!failure.empty()) {
-        return "No preview: " + failure;
-    }
-    return "";
-}
-
-std::filesystem::path SongPreview::downloadPath(const OnlineSong& song) const {
-    return paths::onlinePreviewDirectory / (sanitizedFileName(song.videoId) + ".m4a");
-}
-
-void SongPreview::start(const Request& request) {
-    wanted = request;
-    failure.clear();
-    loader.cancel();
-    continueLoading();
-    stopWithMenu();
-}
-
-void SongPreview::stopLoading() {
-    wanted.reset();
-    loader.cancel();
-}
-
 // A preview that still loads calls this again when it ends.
 void SongPreview::continueLoading() {
     if (!wanted) {
@@ -127,38 +92,32 @@ void SongPreview::continueLoading() {
     }
     const auto sound = std::make_shared<Sound>();
     loader.start(
-        [this, request = *wanted, sound](const CancellationToken& cancellation, const ProgressCallback&) {
-            *sound = load(request, cancellation);
+        [song = *wanted, sound](const CancellationToken& cancellation, const ProgressCallback&) {
+            *sound = load(song, cancellation);
             return std::string();
         },
-        [this, request = *wanted, sound](JobOutcome outcome, const std::string& text) { finish(request, *sound, outcome, text); });
+        [this, song = *wanted, sound](JobOutcome outcome, const std::string& text) { finish(song, *sound, outcome, text); });
 }
 
-SongPreview::Sound SongPreview::load(const Request& request, const CancellationToken& cancellation) {
-    if (request.onlineSong && !std::filesystem::exists(request.file)) {
-        downloadAudio(client, youTube, request.onlineSong->videoId, request.file, cancellation, [](double) {});
-    }
-    const StereoAudio audio = MediaDecoder().decodePreview(request.file, previewSeconds, cancellation);
+SongPreview::Sound SongPreview::load(const std::filesystem::path& song, const CancellationToken& cancellation) {
+    const StereoAudio audio = MediaDecoder().decodePreview(song, previewSeconds, cancellation);
     return {audio.sampleRate, interleaved(audio)};
 }
 
-void SongPreview::finish(const Request& request, const Sound& sound, JobOutcome outcome, const std::string& text) {
+void SongPreview::finish(const std::filesystem::path& song, const Sound& sound, JobOutcome outcome, const std::string& text) {
     if (!wanted) {
         return;
     }
-    if (wanted->file != request.file || outcome == JobOutcome::Cancelled) {
+    if (*wanted != song || outcome == JobOutcome::Cancelled) {
         continueLoading();
         return;
     }
     wanted.reset();
     if (outcome == JobOutcome::Failed) {
-        failure = text;
+        logger.info("No preview of {}: {}", song.string(), text);
     }
     if (outcome == JobOutcome::Succeeded && isMenuOpen()) {
         playSamples(sound.samples, sound.sampleRate);
-    }
-    if (onChanged) {
-        onChanged();
     }
 }
 

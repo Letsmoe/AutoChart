@@ -11,15 +11,16 @@ set(AUTOCHART_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/..)
 set(ortDir ${AUTOCHART_ROOT}/.tools/third_party/ort-linux)
 set(ORT_INCLUDE_DIR ${ortDir}/include)
 include(${AUTOCHART_ROOT}/core/cmake/autochart_core.cmake)
+include(${AUTOCHART_ROOT}/decoration/decoration.cmake)
 
 find_package(Threads REQUIRED)
 target_link_libraries(autochart_core PUBLIC ${ortDir}/lib/libonnxruntime.so Threads::Threads)
 
-find_package(CURL REQUIRED)
-add_executable(autochart_tests test_main.cpp core_tests.cpp dragons_show_tests.cpp extras_tests.cpp import_tests.cpp light_show_tests.cpp online_songs_tests.cpp
-    pipeline_tests.cpp ${AUTOCHART_ROOT}/tools/inspection.cpp)
-target_link_libraries(autochart_tests PRIVATE autochart_core)
+add_executable(autochart_tests test_main.cpp account_tests.cpp play_tests.cpp community_tests.cpp level_sync_tests.cpp core_tests.cpp decoration_tests.cpp dragons_show_tests.cpp extras_tests.cpp import_tests.cpp light_elements_tests.cpp
+    light_show_tests.cpp pipeline_tests.cpp show_cases_tests.cpp ${AUTOCHART_ROOT}/tools/inspection.cpp)
+target_link_libraries(autochart_tests PRIVATE autochart_core autochart_decoration)
 target_include_directories(autochart_tests PRIVATE ${AUTOCHART_ROOT}/tools)
 
-add_executable(autochart_cli ${AUTOCHART_ROOT}/tools/cli.cpp ${AUTOCHART_ROOT}/tools/inspection.cpp)
-target_link_libraries(autochart_cli PRIVATE autochart_core CURL::libcurl)
+add_executable(autochart_cli ${AUTOCHART_ROOT}/tools/cli.cpp ${AUTOCHART_ROOT}/tools/inspection.cpp
+    ${AUTOCHART_ROOT}/tools/sync_command.cpp)
+target_link_libraries(autochart_cli PRIVATE autochart_core)

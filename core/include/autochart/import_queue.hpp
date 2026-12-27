@@ -1,5 +1,6 @@
 #pragma once
 
+#include "autochart/account_levels.hpp"
 #include "autochart/song_library.hpp"
 
 #include <filesystem>
@@ -25,7 +26,16 @@ struct ImportEntry {
     ImportState state = ImportState::Waiting;
     // Why the import failed.
     std::string failure;
+    // The level from the account that stands for the generated one. For a level without a song file on the
+    // headset, `song` is the level's own.
+    std::optional<AccountLevel> accountLevel;
 };
+
+// Whether the entry is a level from the account without a song file on the headset.
+bool isAccountOnly(const ImportEntry& entry);
+SongTitle entryTitle(const ImportEntry& entry);
+// The names of the levels that the journal of a queue says were generated.
+std::set<std::string> importedLevelNames(const std::filesystem::path& journalFile);
 
 // Decides which song becomes a level next. The settings are the same for all songs. A journal file remembers
 // across game starts which levels were made and which ones the game did not survive. Not thread-safe.
@@ -33,6 +43,10 @@ class ImportQueue {
 public:
     ImportQueue(std::filesystem::path levelsRoot, std::filesystem::path journalFile, const LevelSettings& settings);
 
+    // Takes effect with the next setSongs. A song with a level from the account gets none of its own.
+    void setAccountLevels(std::vector<AccountLevel> levels) {
+        accountLevels = std::move(levels);
+    }
     // Replaces the songs. Failures and the running import are kept.
     void setSongs(const std::vector<std::filesystem::path>& songs);
     // Levels with other settings are kept, but no longer count. Must not be called during an import.
@@ -62,6 +76,10 @@ public:
 private:
     ImportEntry* find(const std::filesystem::path& song);
     ImportEntry entryFor(const std::filesystem::path& song);
+    // Returns which levels stand for one of the entries now.
+    std::vector<bool> claimAccountLevels(std::vector<ImportEntry>& entries) const;
+    void claimAccountLevel(ImportEntry& entry, std::vector<bool>& isClaimed) const;
+    void markDeletedAccountLevel(ImportEntry& entry) const;
     void setState(const std::filesystem::path& song, ImportState state, const std::string& failure = "");
     void readJournal();
     void applyJournalEntry(const std::string& event, const std::string& levelName);
@@ -71,6 +89,8 @@ private:
     std::filesystem::path journalFile;
     LevelSettings levelSettings;
     std::vector<ImportEntry> songEntries;
+    std::vector<std::filesystem::path> songFiles;
+    std::vector<AccountLevel> accountLevels;
     std::filesystem::path requestedSong;
     std::set<std::string> importedLevels;
     // Starts since the last one that ended with the game still running.

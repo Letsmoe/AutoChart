@@ -13,9 +13,9 @@ modelFiles = [
     "encoder_int8.onnx",
     "decoder_int8.onnx",
     "lights_frames_int8.onnx",
-    "lights_steps.onnx",
+    "lights_steps_int8.onnx",
     "extras_frames_int8.onnx",
-    "extras_steps.onnx",
+    "extras_steps_int8.onnx",
 ]
 
 

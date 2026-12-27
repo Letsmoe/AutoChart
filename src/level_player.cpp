@@ -39,6 +39,9 @@ struct LevelStart {
     Message onMessage;
 };
 
+// Pressing Play again while a level loads must not start it twice.
+bool isStartPending = false;
+
 // The solo mode's flow coordinator has everything a level start needs.
 GlobalNamespace::SoloFreePlayFlowCoordinator* soloMode() {
     return BSML::Helpers::GetMainFlowCoordinator()->_soloFreePlayFlowCoordinator;
@@ -123,33 +126,43 @@ bool startIfLoaded(const LevelStart& start) {
     }
     // Leaving the menu panel means the player is doing something else now.
     if (isMenuOpen()) {
+        start.onMessage("");
         startLevel(level, start);
     }
     return true;
 }
 
-void loadAndStart(const LevelStart& start) {
+// While SongCore refreshes, it already finds new levels by their folder but not by their ID. The game crashes
+// when a level starts in between.
+void whenLevelsAreLoaded(const std::function<void()>& work) {
+    if (!SongCore::API::Loading::AreSongsRefreshing()) {
+        work();
+        return;
+    }
+    BSML::MainThreadScheduler::ScheduleUntil([] { return !SongCore::API::Loading::AreSongsRefreshing(); }, work);
+}
+
+void startAfterRefresh(const LevelStart& start) {
+    isStartPending = false;
+    if (!startIfLoaded(start)) {
+        logger.error("SongCore did not load {}", start.folder.string());
+        start.onMessage("The game could not load this level.");
+    }
+}
+
+// The last refresh may have looked at the folder before the level was there.
+void startOrRefresh(const LevelStart& start) {
     if (startIfLoaded(start)) {
+        isStartPending = false;
         return;
     }
-    if (SongCore::API::Loading::AreSongsRefreshing()) {
-        // The running refresh may have looked at the folder before the level was there.
-        BSML::MainThreadScheduler::ScheduleUntil([] { return !SongCore::API::Loading::AreSongsRefreshing(); },
-                                                 [start] { loadAndStart(start); });
-        return;
-    }
-    const std::shared_future<void> refresh = SongCore::API::Loading::RefreshSongs(false);
-    if (!refresh.valid()) {
+    if (!SongCore::API::Loading::RefreshSongs(false).valid()) {
+        isStartPending = false;
         logger.error("SongCore's song loader is not running");
         start.onMessage("Restart the game to play this level.");
         return;
     }
-    BSML::MainThreadScheduler::AwaitFuture(refresh, std::function<void()>([start] {
-                                               if (!startIfLoaded(start)) {
-                                                   logger.error("SongCore did not load {}", start.folder.string());
-                                                   start.onMessage("The game could not load this level.");
-                                               }
-                                           }));
+    whenLevelsAreLoaded([start] { startAfterRefresh(start); });
 }
 
 }
@@ -159,19 +172,30 @@ void loadNewLevels() {
 }
 
 void playLevel(const std::filesystem::path& levelFolder, Difficulty difficulty, const Message& onMessage) {
-    loadAndStart({levelFolder, difficulty, onMessage});
+    if (isStartPending) {
+        return;
+    }
+    isStartPending = true;
+    if (SongCore::API::Loading::AreSongsRefreshing()) {
+        onMessage("Loading the level");
+    }
+    whenLevelsAreLoaded([start = LevelStart{levelFolder, difficulty, onMessage}] { startOrRefresh(start); });
 }
 
 bool wasPlayed(const std::filesystem::path& levelFolder, Difficulty difficulty) {
     return levelStatistics(levelFolder, difficulty) != nullptr;
 }
 
-std::optional<BestScore> bestScore(const std::filesystem::path& levelFolder, Difficulty difficulty) {
+std::string scoreText(const std::filesystem::path& levelFolder, Difficulty difficulty) {
     GlobalNamespace::PlayerLevelStatsData* statistics = levelStatistics(levelFolder, difficulty);
-    if (!statistics || !statistics->get_validScore()) {
-        return std::nullopt;
+    if (!statistics) {
+        return "Not played yet";
     }
-    return BestScore{statistics->get_highScore(), GlobalNamespace::RankModel::GetRankName(statistics->get_maxRank())};
+    if (!statistics->get_validScore()) {
+        return "Not cleared yet";
+    }
+    const std::string rank = GlobalNamespace::RankModel::GetRankName(statistics->get_maxRank());
+    return "Best score: " + std::to_string(statistics->get_highScore()) + ", rank " + rank;
 }
 
 }

@@ -33,7 +33,7 @@ private:
 
     SongFeatures songFeatures(const StereoAudio& modelAudio, GenerationContext& context) {
         const Stopwatch stopwatch(context.timings.melSeconds);
-        return computeFeatures(modelAudio, model.manifest.audio, model.notes, context);
+        return computeFeatures(modelAudio, model.manifest.audio, model.notes, model.options.threadCount, context);
     }
 
     LoadedModel model;

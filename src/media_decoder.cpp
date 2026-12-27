@@ -214,18 +214,23 @@ void decodeWithCodec(AMediaExtractor* extractor, AMediaFormat* format, const std
     audio.channelCount = std::min(run.layout.channelCount, 2);
 }
 
-// Decodes the whole song unless only a preview is wanted.
-StereoAudio decodeFile(const std::filesystem::path& songPath, const std::optional<double>& previewSeconds,
-                       const CancellationToken& cancellation) {
-    const FileDescriptor file(songPath);
+Extractor openSong(const FileDescriptor& file) {
     struct stat status{};
     if (file.descriptor < 0 || fstat(file.descriptor, &status) != 0) {
         throw unreadable("the file cannot be opened");
     }
-    const Extractor extractor(AMediaExtractor_new(), &AMediaExtractor_delete);
+    Extractor extractor(AMediaExtractor_new(), &AMediaExtractor_delete);
     if (AMediaExtractor_setDataSourceFd(extractor.get(), file.descriptor, 0, status.st_size) != AMEDIA_OK) {
         throw unreadable("unknown file type");
     }
+    return extractor;
+}
+
+// Decodes the whole song unless only a preview is wanted.
+StereoAudio decodeFile(const std::filesystem::path& songPath, const std::optional<double>& previewSeconds,
+                       const CancellationToken& cancellation) {
+    const FileDescriptor file(songPath);
+    const Extractor extractor = openSong(file);
     std::string mimeType;
     const Format format = selectAudioTrack(extractor.get(), mimeType);
 
@@ -259,6 +264,22 @@ StereoAudio MediaDecoder::decode(const std::filesystem::path& songPath, const Ca
         return readVorbisFile(songPath, cancellation);
     }
     return decodeFile(songPath, std::nullopt, cancellation);
+}
+
+std::optional<double> MediaDecoder::songSeconds(const std::filesystem::path& songPath) {
+    try {
+        const FileDescriptor file(songPath);
+        const Extractor extractor = openSong(file);
+        std::string mimeType;
+        const Format format = selectAudioTrack(extractor.get(), mimeType);
+        int64_t microseconds = 0;
+        if (AMediaFormat_getInt64(format.get(), AMEDIAFORMAT_KEY_DURATION, &microseconds)) {
+            return static_cast<double>(microseconds) / 1e6;
+        }
+    } catch (const UserError& failure) {
+        logger.info("No length of {}: {}", songPath.string(), failure.what());
+    }
+    return std::nullopt;
 }
 
 StereoAudio MediaDecoder::decodePreview(const std::filesystem::path& songPath, double previewSeconds,

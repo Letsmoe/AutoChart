@@ -2,15 +2,14 @@
 #include "autochart/chart_seed.hpp"
 #include "autochart/generation.hpp"
 #include "autochart/level_writer.hpp"
-#include "autochart/online_songs.hpp"
 #include "autochart/tokens.hpp"
 #include "autochart/vorbis_reader.hpp"
 #include "autochart/vorbis_writer.hpp"
 #include "cover_picture.hpp"
-#include "curl_client.hpp"
 #include "ffmpeg_decoder.hpp"
 #include "inspection.hpp"
 #include "model/charter.hpp"
+#include "sync_command.hpp"
 
 #include <fstream>
 #include <iostream>
@@ -137,7 +136,8 @@ void generate(const Arguments& arguments) {
             .songPath = arguments.get("--song", ""),
             .charts = {.difficulties = difficultiesNamed(arguments.get("--difficulty", "Hard")),
                        .extras = switchesWithout(arguments.get("--without", "")),
-                       .seed = chosenSeed(arguments)},
+                       .seed = chosenSeed(arguments),
+                       .amounts = {.arcs = std::stod(arguments.get("--arcs", "0")), .chains = std::stod(arguments.get("--chains", "0"))}},
             .levelFolder = arguments.get("--out", "build/level"),
             .coverPath = arguments.get("--cover", "assets/cover.png"),
             .coverPixels = chosenCoverPixels(arguments),
@@ -149,7 +149,8 @@ void generate(const Arguments& arguments) {
               << result.timings.totalSeconds << " s total (decode " << result.timings.decodeSeconds << ", mel "
               << result.timings.model.melSeconds << ", encoder " << result.timings.model.encoderSeconds << ", decoder "
               << result.timings.model.decoderSeconds << ", extras " << result.timings.model.extrasSeconds << ", lights "
-              << result.timings.model.lightsSeconds << ", write " << result.timings.writeSeconds << ")\n";
+              << result.timings.model.lightsSeconds << ", write " << result.timings.writeSeconds << "; song file "
+              << result.timings.audioEncodeSeconds << " alongside)\n";
 }
 
 // --stereo24k takes the training audio (all left samples, then all right ones); --song goes through this
@@ -181,7 +182,7 @@ void dump(const Arguments& arguments) {
     const CancellationToken cancellation;
     GenerationContext context{cancellation, [](const std::string&, double) {}, {}};
 
-    const SongFeatures features = computeFeatures(dumpAudio(arguments, manifest.audio.sampleRate), manifest.audio, graphs, context);
+    const SongFeatures features = computeFeatures(dumpAudio(arguments, manifest.audio.sampleRate), manifest.audio, graphs, 1, context);
     writeFloats(arguments.get("--features", "build/features.f32"), features.values);
 
     const Difficulty difficulty = difficultyNamed(arguments.get("--difficulty", "Hard"));
@@ -199,42 +200,24 @@ void inspect(const Arguments& arguments) {
     inspectSong(audio, chosenCoverPixels(arguments), options, arguments.get("--out", "build/inspection"), cancellation, printProgress);
 }
 
-// Lists what YouTube Music finds.
-void search(const Arguments& arguments) {
-    CurlClient client;
-    for (const OnlineSong& song : YouTubeMusic(client).search(arguments.get("--query", ""), CancellationToken())) {
-        std::cout << song.videoId << "  " << song.durationSeconds << " s  " << onlineSongPath("", song).stem().string() << "\n";
-    }
 }
 
-// Downloads the first song that YouTube Music finds.
-void fetch(const Arguments& arguments) {
-    CurlClient client;
-    YouTubeMusic youTube(client);
-    const CancellationToken cancellation;
-    const std::vector<OnlineSong> songs = youTube.search(arguments.get("--query", ""), cancellation);
-    if (songs.empty()) {
-        throw UserError("Nothing found.");
-    }
-    const std::filesystem::path destination = onlineSongPath(arguments.get("--out", "build/songs"), songs.front());
-    downloadSong(client, youTube, songs.front(), "", destination, cancellation,
-                 [](double fraction) { printProgress("Downloading", fraction); });
-    std::cerr << "\n";
-    std::cout << destination.string() << "\n";
-}
-
+void sync(const Arguments& arguments) {
+    const SyncSettings settings{.isDownloading = arguments.get("--download", "yes") == "yes",
+                                .isUploading = arguments.get("--upload", "no") == "yes"};
+    syncFolder(arguments.get("--site", "http://127.0.0.1:3000"), arguments.get("--headset", "build/headset"), settings);
 }
 
 int main(int argumentCount, char** argumentValues) {
     const Arguments arguments = parseArguments(argumentCount, argumentValues);
     const std::map<std::string, void (*)(const Arguments&)> commands{
-        {"generate", generate}, {"dump", dump}, {"inspect", inspect}, {"search", search}, {"fetch", fetch}};
+        {"generate", generate}, {"dump", dump}, {"inspect", inspect}, {"sync", sync}};
     const auto command = commands.find(arguments.command);
     if (command == commands.end()) {
-        std::cerr << "usage: autochart_cli generate|dump|inspect --song <file> [--difficulty Hard] [--models dir] "
-                     "[--weights int8|float] [--threads 2] [--without \"bombs walls\"] [--seed <number>] "
-                     "[--stage \"Big Mirror\"] [--cover picture] [--out path]\n"
-                     "       autochart_cli search|fetch --query <words> [--out folder]\n";
+        std::cerr << "usage: autochart_cli sync [--site <address>] [--headset <folder>] [--upload yes] [--download no]\n"
+                     "usage: autochart_cli generate|dump|inspect --song <file> [--difficulty Hard] [--models dir] "
+                     "[--weights int8|float] [--threads 2] [--without \"bombs walls\"] [--arcs -1..1] [--chains -1..1] [--seed <number>] "
+                     "[--stage \"Big Mirror\"] [--cover picture] [--out path]\n";
         return 2;
     }
     try {

@@ -4,6 +4,7 @@
 #include "autochart/resampler.hpp"
 
 #include <algorithm>
+#include <mutex>
 #include <numbers>
 
 namespace autochart {
@@ -70,7 +71,8 @@ std::vector<float> SongFeatures::span(int firstFrame, int spanFrames) const {
     return result;
 }
 
-SongFeatures computeFeatures(const StereoAudio& audio, const AudioSpec& spec, OnnxGraphs& graphs, GenerationContext& context) {
+SongFeatures computeFeatures(const StereoAudio& audio, const AudioSpec& spec, OnnxGraphs& graphs, int workerCount,
+                             GenerationContext& context) {
     SongFeatures features{
         .values = {},
         .frameCount = static_cast<int>(audio.left.size() / spec.hopLength) + 1,
@@ -78,15 +80,22 @@ SongFeatures computeFeatures(const StereoAudio& audio, const AudioSpec& spec, On
         .balanceBands = spec.balanceBands,
         .silentMel = spec.silentMel,
     };
-    features.values.reserve(static_cast<std::size_t>(features.frameCount) * features.bands());
+    features.values.resize(static_cast<std::size_t>(features.frameCount) * features.bands());
 
-    for (int firstFrame = 0; firstFrame < features.frameCount; firstFrame += framesPerChunk) {
+    const int chunkCount = (features.frameCount + framesPerChunk - 1) / framesPerChunk;
+    std::mutex progressMutex;
+    int finishedChunks = 0;
+    runInParallel(chunkCount, workerCount, [&](std::size_t index) {
         context.cancellation.throwIfCancelled();
-        context.reportProgress("Listening to the song", 0.05 + 0.15 * firstFrame / features.frameCount);
-        const int chunkFrames = std::min(framesPerChunk, features.frameCount - firstFrame);
-        std::vector<float> chunk = stereoChunk(audio, spec, firstFrame, chunkFrames);
-        graphs.appendFeatures(chunk, features.values);
-    }
+        const int firstFrame = static_cast<int>(index) * framesPerChunk;
+        std::vector<float> chunk = stereoChunk(audio, spec, firstFrame, std::min(framesPerChunk, features.frameCount - firstFrame));
+        const std::vector<float> heard = graphs.listen(chunk);
+        std::copy(heard.begin(), heard.end(), features.values.begin() + static_cast<std::ptrdiff_t>(firstFrame) * features.bands());
+
+        const std::lock_guard lock(progressMutex);
+        finishedChunks++;
+        context.reportProgress("Listening to the song", 0.05 + 0.15 * finishedChunks / chunkCount);
+    });
     return features;
 }
 

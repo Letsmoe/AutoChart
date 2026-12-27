@@ -96,6 +96,22 @@ TEST(choicesFollowScoresPermissionsAndEarlierChoices) {
     CHECK((sampler.sample(scores, notTheFirst, [](int, int) {}) == std::vector<int>{0, 0}));
 }
 
+TEST(favouredSlotsAreTakenMoreOften) {
+    const EventSpec spec{.temperature = 1, .slotChoices = {2, 3}, .interactions = std::vector<float>(25)};
+    const auto timesTaken = [&spec](float favour) {
+        EventSampler sampler(spec, 1);
+        sampler.favour(1, favour);
+        std::array<int, 2> taken{};
+        for (int moment = 0; moment < 200; moment++) {
+            sampler.sample(std::vector<float>(5), [](int, int) { return true; }, [&](int slot, int) { taken[slot]++; });
+        }
+        return taken;
+    };
+    CHECK(timesTaken(-4)[1] < timesTaken(0)[1]);
+    CHECK(timesTaken(0)[1] < timesTaken(4)[1]);
+    CHECK(timesTaken(-4)[0] == timesTaken(4)[0]);
+}
+
 TEST(switchesSurviveBeingWrittenDown) {
     const ExtraSwitches some{.arcs = true, .chains = false, .bombs = true, .walls = true, .lights = false};
     CHECK(switchedOff(some) == "chains lights");

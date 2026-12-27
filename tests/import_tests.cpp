@@ -1,4 +1,5 @@
 #include "autochart/chart_seed.hpp"
+#include "autochart/generation_text.hpp"
 #include "autochart/import_queue.hpp"
 #include "autochart/song_library.hpp"
 #include "testing.hpp"
@@ -36,6 +37,13 @@ void finishImport(ImportQueue& queue, const std::filesystem::path& song) {
     queue.succeeded(song);
 }
 
+}
+
+TEST(finishedLevelsTellHowLongTheyTook) {
+    CHECK(secondsText(0) == "0.0 s");
+    CHECK(secondsText(12.34) == "12.3 s");
+    CHECK(readyText({.seconds = 5.16, .noteCount = 639}) == "Ready in 5.2 s, 639 notes");
+    CHECK(readyText({.seconds = 1, .noteCount = 1}) == "Ready in 1.0 s, 1 note");
 }
 
 TEST(songsAreFoundInAllFoldersBelow) {

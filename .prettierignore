@@ -8,3 +8,4 @@ models/
 mod.json
 qpm.shared.json
 tests/deno.lock
+tests/element_cases.json

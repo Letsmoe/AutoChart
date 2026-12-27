@@ -1,10 +1,14 @@
 #pragma once
 
+#include "autochart/generation_text.hpp"
 #include "autochart/import_queue.hpp"
 #include "job_runner.hpp"
 
+#include <chrono>
 #include <filesystem>
 #include <functional>
+#include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -23,8 +27,8 @@ public:
     // Starts the next import unless paused or something else runs.
     void continueQueue();
 
-    // Takes over a new song file and imports it after the running import.
-    void addSong(const std::filesystem::path& song);
+    // Loads a level into the game that something else put into its folder.
+    void loadAddedLevel();
     void importNow(const std::filesystem::path& song);
     void skipCurrent();
     // Remembered across game starts. Takes effect once a running import has stopped.
@@ -40,11 +44,19 @@ public:
     Difficulty difficulty() const {
         return queue.settings().difficulty;
     }
+    // A level from the account may not have the chosen one.
+    Difficulty difficulty(const ImportEntry& entry) const;
     // What the player chose last; a running import may still use other settings.
     const LevelSettings& chosenSettings() const {
         return wantedSettings;
     }
     bool isImporting() const;
+    // From the player's request until the game has loaded the level, or while the queue makes it on its own.
+    bool isGenerating(const std::filesystem::path& song) const;
+    // Since the player's request, else since the import started.
+    double generatingSeconds(const std::filesystem::path& song) const;
+    // Of a level that was made since the game started.
+    std::optional<GenerationSummary> summary(const std::filesystem::path& song) const;
     // Why no song is being imported; empty if nothing is in the way.
     std::string obstacle() const;
 
@@ -52,19 +64,42 @@ public:
     std::function<void()> onChanged;
 
 private:
+    using Clock = std::chrono::steady_clock;
+
+    struct FinishedLevel {
+        std::filesystem::path song;
+        std::filesystem::path folder;
+        Clock::time_point started;
+        std::size_t noteCount = 0;
+    };
+
     Importer();
 
+    bool isAwaited(const std::filesystem::path& song) const;
+    void awaitLoading(const FinishedLevel& level);
+
     void findNewSongs();
+    void findAccountLevels();
     bool findObstacle(bool isRequested);
     void waitToCoolDown();
-    void finish(const std::filesystem::path& song, JobOutcome outcome, const std::string& text);
+    void finish(const FinishedLevel& level, JobOutcome outcome, const std::string& text);
     void applyOutcome(const std::filesystem::path& song, JobOutcome outcome, const std::string& text);
+    void stopWaitingFor(const std::filesystem::path& song);
+    void loadWhileInMenu();
     void loadFinishedLevels();
     void notify();
 
     std::filesystem::path levelsRoot;
     ImportQueue queue;
     LevelSettings wantedSettings;
+    // Empty unless the player waits for the requested song.
+    std::optional<Clock::time_point> requestedAt;
+    Clock::time_point startedAt;
+    // The song whose level the game is loading.
+    std::filesystem::path loadingSong;
+    Clock::time_point loadingSongStartedAt;
+    // By level folder.
+    std::map<std::filesystem::path, GenerationSummary> summaries;
     bool isPaused = false;
     bool isSkipping = false;
     bool isCoolingDown = false;
