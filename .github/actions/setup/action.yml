@@ -13,7 +13,10 @@ runs:
       shell: bash
       run: |
         sudo apt-get update -qq
-        sudo apt-get install -y -qq --no-install-recommends cmake ninja-build ffmpeg unzip zlib1g-dev
+        sudo apt-get install -y -qq --no-install-recommends cmake ninja-build ffmpeg unzip zlib1g-dev clang-20
+        # The default compiler has no #embed
+        echo "CC=clang-20" >> "$GITHUB_ENV"
+        echo "CXX=clang++-20" >> "$GITHUB_ENV"
     - name: Install the Android NDK
       if: inputs.ndk == 'true'
       shell: bash

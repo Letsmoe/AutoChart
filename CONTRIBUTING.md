@@ -4,7 +4,7 @@ Bug reports, ideas and pull requests are very welcome. For anything larger than 
 
 ## Building
 
-Needs Linux x86-64, cmake, ninja, clang or gcc, [Task](https://taskfile.dev), python3, uv, deno, curl,
+Needs Linux x86-64, cmake, ninja, clang 19 or gcc 15, [Task](https://taskfile.dev), python3, uv, deno, curl,
 unzip, git, ffmpeg and zlib's headers, plus Android NDK 29.0.14206865 (set `ANDROID_NDK_HOME` if it is not in
 `~/Android/Sdk/ndk`). Everything else is downloaded into `.tools/` and `extern/`, inside the project. On Arch Linux the
 command is called `go-task`.
