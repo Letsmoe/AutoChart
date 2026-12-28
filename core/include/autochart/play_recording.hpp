@@ -67,7 +67,7 @@ bool isFrameDue(const std::vector<PlayFrame>& frames, double seconds);
 // How a play waits on the headset: all but the site's ticket, not compressed.
 std::string waitingPlay(const PlayRecording& recording);
 
-// The file for the site, whose format its docs/rankings.md describes. Empty if the waiting play is damaged.
+// The file for the site. Empty if the waiting play is damaged.
 std::optional<std::string> playFile(const std::string& waiting, const std::string& ticket);
 
 }

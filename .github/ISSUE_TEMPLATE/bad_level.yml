@@ -1,0 +1,30 @@
+name: Strange or impossible level
+description: AutoChart made something out of a song that cannot be played
+labels: [bug]
+body:
+  - type: input
+    id: song
+    attributes:
+      label: Song and artist
+      description: Please do not attach the song itself.
+    validations:
+      required: true
+  - type: dropdown
+    id: difficulty
+    attributes:
+      label: Difficulty
+      options: [Easy, Normal, Hard, Expert, Expert+]
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is wrong, and at what time in the song?
+      placeholder: At 1:24 two notes for the same hand are too far apart.
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      placeholder: AutoChart 0.1.0, Quest 3
