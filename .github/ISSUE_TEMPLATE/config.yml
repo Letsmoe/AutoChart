@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Something about autochart.dev
+    url: https://github.com/Letsmoe/autochart.dev/issues/new/choose
+    about: The website has its own repository

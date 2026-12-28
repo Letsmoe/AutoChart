@@ -60,9 +60,8 @@ light shows. A show lies next to the beatmap file it belongs to: `ExpertPlusStan
 ### Scores
 
 `src/play_recorder.cpp` records plays of the site's levels, only for players who agreed on the site. `core/src/play_recording.cpp`
-packs them and `core/src/play_sync.cpp` sends them; a play waits as a file until the site has it. The format and the site's
-answers are described in the website's `docs/rankings.md`. The site works the score out again from the recording, so a
-change to what is recorded needs a check on both sides.
+packs them and `core/src/play_sync.cpp` sends them; a play waits as a file until the site has it. The site
+reads the same format, so a change to what is recorded has to be made on both sides.
 
 ## Pull requests
 

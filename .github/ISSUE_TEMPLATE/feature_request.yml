@@ -1,0 +1,15 @@
+name: Idea
+description: Something you would like the mod to do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like to do?
+      description: Tell us what you are missing, not only how it could be built.
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: How do you manage without it?
