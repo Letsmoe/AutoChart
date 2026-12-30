@@ -17,7 +17,7 @@ body:
     id: versions
     attributes:
       label: Versions
-      placeholder: AutoChart 0.2.0, Beat Saber 1.45.3_30054, Quest 3 or PC
+      placeholder: AutoChart 0.2.1, Beat Saber 1.45.3_30054, Quest 3 or PC
     validations:
       required: true
   - type: textarea

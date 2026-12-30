@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <numeric>
 #include <vector>
 
 namespace autochart {
@@ -20,8 +21,12 @@ constexpr double minHueDifference = 45;
 constexpr double minHandHueDifference = 100;
 // A colour rarer than this beside the strongest one is chance.
 constexpr double minShareOfStrongest = 0.08;
+// The second hand may have a rarer one: a real colour of the picture is better than a made up one.
+constexpr double minHandShareOfStrongest = 0.02;
+// Blue, pink and orange: one of them is far enough from any hue.
+constexpr std::array<double, 3> substituteHandHues{205, 340, 45};
 // Turns the hue where the picture has too few colours.
-constexpr double substituteTurn = 60;
+constexpr double substituteTurn = 30;
 constexpr double minSaturation = 0.7;
 constexpr double maxSaturation = 0.95;
 
@@ -100,26 +105,33 @@ bool standsOut(double hue, const std::vector<HueColor>& others) {
                        [&](const HueColor& other) { return hueDifference(hue, other.hue) >= minHueDifference; });
 }
 
-// The strongest hues that differ from each other, strongest first.
-std::vector<HueColor> strongestColors(const HueShares& shares, std::size_t count) {
+std::vector<int> huesByWeight(const HueShares& shares) {
     std::vector<int> hues(hueCount);
-    for (int hue = 0; hue < hueCount; hue++) {
-        hues[hue] = hue;
-    }
+    std::iota(hues.begin(), hues.end(), 0);
     std::stable_sort(hues.begin(), hues.end(),
                      [&](int first, int second) { return joinedShare(shares, first).weight > joinedShare(shares, second).weight; });
+    return hues;
+}
+
+HueColor colorOfHue(const HueShares& shares, int hue) {
+    const HueShare share = joinedShare(shares, hue);
+    return HueColor{(hue + 0.5) * degreesPerHue, std::clamp(share.saturationSum / share.weight, minSaturation, maxSaturation)};
+}
+
+// The strongest hues that differ from each other, strongest first.
+std::vector<HueColor> strongestColors(const HueShares& shares, std::size_t count) {
+    const std::vector<int> hues = huesByWeight(shares);
     const double minWeight = minShareOfStrongest * joinedShare(shares, hues.front()).weight;
 
     std::vector<HueColor> colors;
     for (int hue : hues) {
-        const HueShare share = joinedShare(shares, hue);
-        const double degrees = (hue + 0.5) * degreesPerHue;
-        if (colors.size() == count || share.weight < minWeight || share.weight == 0) {
+        const double weight = joinedShare(shares, hue).weight;
+        if (colors.size() == count || weight < minWeight || weight == 0) {
             break;
         }
-        if (standsOut(degrees, colors)) {
-            const double saturation = share.saturationSum / share.weight;
-            colors.push_back(HueColor{degrees, std::clamp(saturation, minSaturation, maxSaturation)});
+        const HueColor color = colorOfHue(shares, hue);
+        if (standsOut(color.hue, colors)) {
+            colors.push_back(color);
         }
     }
     return colors;
@@ -130,40 +142,51 @@ HueColor turned(const HueColor& color, double degrees) {
 }
 
 // Fills up with neighbours of the colours that are there.
-void complete(std::vector<HueColor>& colors) {
+void complete(std::vector<HueColor>& colors, const HueColor& otherHand) {
     if (colors.size() == 1) {
-        colors.push_back(turned(colors.front(), -substituteTurn));
+        colors.push_back(otherHand);
     }
     if (colors.size() == 2) {
-        colors.push_back(turned(colors[0], substituteTurn / 2));
+        colors.push_back(turned(colors[0], substituteTurn));
     }
     if (colors.size() == 3) {
-        colors.push_back(turned(colors[1], substituteTurn / 2));
+        colors.push_back(turned(colors[1], substituteTurn));
     }
-}
-
-double saturationOf(const Color& color) {
-    return chromaOf(color) / largest(color);
 }
 
 bool isWarmer(const HueColor& first, const HueColor& second) {
     return hueDifference(first.hue, 0) < hueDifference(second.hue, 0);
 }
 
+bool tellableApart(double first, double second) {
+    return hueDifference(first, second) >= minHandHueDifference;
 }
 
-HandColors handColors(const StageColors& colors) {
-    const double left = hueOf(colors.first);
-    const double right = hueOf(colors.second);
-    if (hueDifference(left, right) >= minHandHueDifference) {
-        return HandColors{colors.first, colors.second};
+// The strongest of the picture's colours that cannot be mixed up with the given one.
+HueColor otherHand(const HueShares& shares, const HueColor& strongest) {
+    const std::vector<int> hues = huesByWeight(shares);
+    const double minWeight = minHandShareOfStrongest * joinedShare(shares, hues.front()).weight;
+    for (int hue : hues) {
+        if (joinedShare(shares, hue).weight < minWeight) {
+            break;
+        }
+        const HueColor color = colorOfHue(shares, hue);
+        if (tellableApart(color.hue, strongest.hue)) {
+            return color;
+        }
     }
-    // Away from the left colour on the side where the right one already is.
-    double turn = minHandHueDifference;
-    if (std::fmod(right - left + 360, 360) > 180) {
-        turn = -minHandHueDifference;
+    const auto substitute =
+        std::find_if(substituteHandHues.begin(), substituteHandHues.end(), [&](double hue) { return tellableApart(hue, strongest.hue); });
+    return HueColor{*substitute, strongest.saturation};
+}
+
+HandColors handColors(const HueColor& strongest, const HueColor& other) {
+    if (isWarmer(other, strongest)) {
+        return HandColors{lightOf(other), lightOf(strongest)};
     }
-    return HandColors{colors.first, lightOf(turned(HueColor{left, saturationOf(colors.second)}, turn))};
+    return HandColors{lightOf(strongest), lightOf(other)};
+}
+
 }
 
 std::optional<StageColors> colorsOfPicture(std::span<const Color> pixels) {
@@ -177,15 +200,13 @@ std::optional<StageColors> colorsOfPicture(std::span<const Color> pixels) {
     }
 
     std::vector<HueColor> colors = strongestColors(shares, 4);
-    complete(colors);
-    if (isWarmer(colors[1], colors[0])) {
-        std::swap(colors[0], colors[1]);
-    }
-    if (isWarmer(colors[3], colors[2])) {
-        std::swap(colors[2], colors[3]);
-    }
-    return StageColors{
-        .first = lightOf(colors[0]), .second = lightOf(colors[1]), .firstAtPeaks = lightOf(colors[2]), .secondAtPeaks = lightOf(colors[3])};
+    const HueColor other = otherHand(shares, colors.front());
+    complete(colors, other);
+    return StageColors{.first = lightOf(colors[0]),
+                       .second = lightOf(colors[1]),
+                       .firstAtPeaks = lightOf(colors[2]),
+                       .secondAtPeaks = lightOf(colors[3]),
+                       .hands = handColors(colors.front(), other)};
 }
 
 }

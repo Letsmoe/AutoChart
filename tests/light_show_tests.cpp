@@ -12,6 +12,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <fstream>
 #include <functional>
@@ -399,8 +400,8 @@ TEST(stageColoursComeFromThePicture) {
     pixels.insert(pixels.end(), 100, Color{0.9, 0.5, 0.1});
     const std::optional<StageColors> colors = colorsOfPicture(pixels);
     CHECK(colors.has_value());
-    CHECK(colors->first.red > 0.9 && colors->first.blue < 0.4);
-    CHECK(colors->second.green > 0.9 && colors->second.red < 0.4);
+    CHECK(colors->first.green > 0.9 && colors->first.red < 0.4);
+    CHECK(colors->second.red > 0.9 && colors->second.blue < 0.4);
     CHECK(!(colors->firstAtPeaks == colors->first) && !(colors->secondAtPeaks == colors->second));
 }
 
@@ -415,24 +416,47 @@ TEST(greyPicturesGiveNoStageColours) {
 TEST(picturesOfOneColourStillGiveTwoLights) {
     const std::optional<StageColors> colors = colorsOfPicture(std::vector<Color>(100, Color{0.1, 0.2, 0.8}));
     CHECK(colors.has_value() && !(colors->first == colors->second));
+    CHECK(colors->first.blue == 1 && colors->first.red < 0.35);
 }
 
-TEST(notesTakeTheLightsColours) {
-    const StageColors farApart{.first = {1, 0.1, 0.1}, .second = {0.1, 0.8, 1}};
-    CHECK(handColors(farApart).left == farApart.first && handColors(farApart).right == farApart.second);
+TEST(notesTakeTwoColoursOfThePicture) {
+    std::vector<Color> pixels(500, Color{0.8, 0.1, 0.1});
+    pixels.insert(pixels.end(), 100, Color{0.8, 0.4, 0.1});
+    pixels.insert(pixels.end(), 15, Color{0.1, 0.6, 0.8});
+    const HandColors hands = colorsOfPicture(pixels)->hands;
+    CHECK(hands.left.red == 1 && hands.left.green < 0.35 && hands.left.blue < 0.35);
+    CHECK(hands.right.blue == 1 && hands.right.red < 0.35 && hands.right.green > 0.5);
 }
 
-TEST(bothHandsStayTellableApart) {
-    const StageColors orangeAndYellow{.first = {1, 0.5, 0.2}, .second = {1, 1, 0.2}};
-    const HandColors hands = handColors(orangeAndYellow);
-    CHECK(hands.left == orangeAndYellow.first);
-    CHECK(hands.right.green == 1 && hands.right.red < 0.5);
+TEST(theStrongestColourIsAlwaysOnTheNotes) {
+    const HandColors onBlue = colorsOfPicture(std::vector<Color>(100, Color{0.1, 0.4, 0.7}))->hands;
+    CHECK(onBlue.right.blue == 1 && onBlue.right.red < 0.35);
+    CHECK(onBlue.left.red == 1);
+    const HandColors onOrange = colorsOfPicture(std::vector<Color>(100, Color{0.8, 0.4, 0.1}))->hands;
+    CHECK(onOrange.left.red == 1 && onOrange.left.blue < 0.35);
+    CHECK(onOrange.right.blue == 1);
+}
+
+TEST(everyColourLeavesTheHandsTellableApart) {
+    for (int step = 0; step < 60; step++) {
+        const double part = (step % 10) / 10.0;
+        const std::array<Color, 6> around{Color{1, part, 0},     Color{1 - part, 1, 0}, Color{0, 1, part},
+                                          Color{0, 1 - part, 1}, Color{part, 0, 1},     Color{1, 0, 1 - part}};
+        const HandColors hands = colorsOfPicture(std::vector<Color>(10, around[step / 10]))->hands;
+        const double difference = std::abs(hands.left.red - hands.right.red) + std::abs(hands.left.green - hands.right.green) +
+                                  std::abs(hands.left.blue - hands.right.blue);
+        CHECK(difference > 1);
+    }
 }
 
 TEST(levelsCarryTheirStageColoursAndBrightness) {
     const std::filesystem::path folder = "build/test-work/light-level";
     std::filesystem::create_directories(folder);
-    const StageColors colors{.first = {1, 0.5, 0}, .second = {0, 1, 0.5}, .firstAtPeaks = {1, 0, 1}, .secondAtPeaks = {0, 0, 1}};
+    const StageColors colors{.first = {1, 0.5, 0},
+                             .second = {0, 1, 0.5},
+                             .firstAtPeaks = {1, 0, 1},
+                             .secondAtPeaks = {0, 0, 1},
+                             .hands = {.left = {1, 0, 0.5}, .right = {0, 0.5, 1}}};
     const LevelInfo info{.beatsPerMinute = 60, .stage = Stage::Kaleidoscope, .stageColors = colors};
     const std::vector<LightEvent> lights{{50, PeakColors, 1}, {100, BackLights, 5, 0.5}};
     writeLevelFiles(folder, info, {DifficultyChart{.difficulty = Difficulty::Hard}}, lights);
@@ -442,7 +466,7 @@ TEST(levelsCarryTheirStageColoursAndBrightness) {
     const nlohmann::json scheme = written["_colorSchemes"][0]["colorScheme"];
     CHECK(scheme["environmentColor0"]["g"] == 0.5 && scheme["environmentColor1"]["g"] == 1);
     CHECK(scheme["environmentColor0Boost"]["b"] == 1 && scheme["environmentColor1Boost"]["g"] == 0);
-    CHECK(scheme["saberAColor"] == scheme["environmentColor0"] && scheme["saberBColor"]["b"] > scheme["saberBColor"]["r"]);
+    CHECK(scheme["saberAColor"]["b"] == 0.5 && scheme["saberBColor"]["g"] == 0.5);
     CHECK(written["_difficultyBeatmapSets"][0]["_difficultyBeatmaps"][0]["_beatmapColorSchemeIdx"] == 0);
 
     const nlohmann::json chart = readJson(folder / "HardStandard.dat");

@@ -140,13 +140,12 @@ Json colorJson(const Color& color) {
 
 // Walls keep the game's usual colour, which some stages would replace by their own.
 Json colorSchemeJson(const StageColors& colors) {
-    const HandColors hands = handColors(colors);
     return Json{
         {"useOverride", true},
         {"colorScheme",
          {{"colorSchemeId", "AutoChart"},
-          {"saberAColor", colorJson(hands.left)},
-          {"saberBColor", colorJson(hands.right)},
+          {"saberAColor", colorJson(colors.hands.left)},
+          {"saberBColor", colorJson(colors.hands.right)},
           {"environmentColor0", colorJson(colors.first)},
           {"environmentColor1", colorJson(colors.second)},
           {"obstaclesColor", colorJson(wallColor)},
