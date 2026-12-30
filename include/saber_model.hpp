@@ -16,6 +16,8 @@ public:
 
     // Its own colour, and that of the other hand.
     void setColors(const Triple& own, const Triple& other);
+    // The same, but see-through: 0 is invisible. Without parts that shine like the game's.
+    void setFaintColors(const Triple& own, const Triple& other, float opacity);
     // To be called in every frame, because the order of the triangles depends on where the player looks from.
     void follow();
     // The eye is in the saber's own space.
@@ -23,6 +25,9 @@ public:
     // The game's cameras show some layers only.
     void setLayer(int layer);
     void drawOverPanel();
+    void setShown(bool isWanted) {
+        painted.setShown(isWanted);
+    }
 
     bool isAlive() const {
         return painted.isAlive();

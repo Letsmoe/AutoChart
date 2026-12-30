@@ -1,9 +1,11 @@
 #include "model/note_sampler.hpp"
 
 #include "autochart/tokens.hpp"
+#include "autochart/weighted_draw.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 #include <vector>
 
 namespace autochart {
@@ -66,7 +68,7 @@ std::size_t NoteSampler::drawIndex(const std::vector<float>& scores) {
     for (float score : scores) {
         weights.push_back(std::exp((score - *best) / spec.temperature));
     }
-    return std::discrete_distribution<std::size_t>(weights.begin(), weights.end())(random);
+    return weightedDraw(std::move(weights), random);
 }
 
 }

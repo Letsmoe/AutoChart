@@ -9,6 +9,7 @@
 
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -40,7 +41,7 @@ struct Continuation {
     int endFrame = 0;
     // Notes whose style the new ones follow. Their frames do not matter.
     std::vector<Instant> examples;
-    // The difficulty's own if it is missing.
+    // The chart's own if it is missing.
     std::optional<double> instantsPerSecond;
 };
 
@@ -53,6 +54,16 @@ struct ChartRequest {
     ExtraAmounts amounts{};
     // The whole song is charted if it is missing.
     std::optional<Continuation> continuation;
+    // From minDensity to maxDensity. A difficulty that is missing has its own.
+    std::map<Difficulty, double> densities;
+
+    std::optional<double> densityOf(Difficulty difficulty) const {
+        const auto density = densities.find(difficulty);
+        if (density == densities.end()) {
+            return std::nullopt;
+        }
+        return density->second;
+    }
 };
 
 struct SongCharts {

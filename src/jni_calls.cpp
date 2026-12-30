@@ -87,6 +87,14 @@ jobject callObject(JNIEnv* environment, jobject target, const char* name, const 
     return checkedResult(environment, environment->CallObjectMethod(target, methodOf(environment, target, name, signature)), name);
 }
 
+jobject enumValue(JNIEnv* environment, const std::string& className, const char* name) {
+    const jclass type = environment->FindClass(className.c_str());
+    throwPendingException(environment, className.c_str());
+    const jfieldID field = environment->GetStaticFieldID(type, name, ("L" + className + ";").c_str());
+    throwPendingException(environment, name);
+    return checkedResult(environment, environment->GetStaticObjectField(type, field), name);
+}
+
 jint callInt(JNIEnv* environment, jobject target, const char* name) {
     const jint result = environment->CallIntMethod(target, methodOf(environment, target, name, "()I"));
     throwPendingException(environment, name);

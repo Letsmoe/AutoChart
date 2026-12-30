@@ -1,0 +1,19 @@
+{
+  "$schema": "https://raw.githubusercontent.com/bsmg/BSIPA-MetadataFileSchema/master/Schema.json",
+  "id": "AutoChart",
+  "name": "AutoChart",
+  "author": "Letsmoe",
+  "description": "Turns any song into a level.",
+  "version": "0.2.0",
+  "gameVersion": "1.47.0",
+  "dependsOn": {
+    "BSIPA": "^4.3.8",
+    "SongCore": "^3.17.0",
+    "BeatSaberMarkupLanguage": "^1.14.4",
+    "SiraUtil": "^3.5.2"
+  },
+  "links": {
+    "project-home": "https://autochart.dev",
+    "project-source": "https://github.com/Letsmoe/AutoChart"
+  }
+}

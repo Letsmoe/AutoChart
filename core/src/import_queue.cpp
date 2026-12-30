@@ -1,5 +1,7 @@
 #include "autochart/import_queue.hpp"
 
+#include "autochart/path_text.hpp"
+
 #include <algorithm>
 #include <fstream>
 
@@ -49,7 +51,7 @@ void ImportQueue::setSettings(const LevelSettings& settings) {
     }
     levelSettings = settings;
     // Failures belong to the levels with the other settings.
-    songEntries.clear();
+    replaceEntries({});
     setSongs(std::vector(songFiles));
 }
 
@@ -66,7 +68,7 @@ void ImportQueue::setSongs(const std::vector<std::filesystem::path>& songs) {
         }
     }
     songFiles = songs;
-    songEntries = std::move(updated);
+    replaceEntries(std::move(updated));
 }
 
 std::vector<bool> ImportQueue::claimAccountLevels(std::vector<ImportEntry>& entries) const {
@@ -105,11 +107,11 @@ void ImportQueue::markDeletedAccountLevel(ImportEntry& entry) const {
 }
 
 std::filesystem::path ImportQueue::levelFolder(const std::filesystem::path& song) const {
-    const auto entry = std::ranges::find(songEntries, song, &ImportEntry::song);
-    if (entry != songEntries.end() && entry->accountLevel) {
+    const ImportEntry* entry = find(song);
+    if (entry && entry->accountLevel) {
         return entry->accountLevel->folder;
     }
-    return levelsRoot / levelFolderName(song, levelSettings);
+    return levelsRoot / utf8Path(levelFolderName(song, levelSettings));
 }
 
 std::optional<std::filesystem::path> ImportQueue::next() const {
@@ -146,6 +148,7 @@ void ImportQueue::started(const std::filesystem::path& song) {
 
 void ImportQueue::succeeded(const std::filesystem::path& song) {
     record("imported", song);
+    forgetRequest(song);
     const std::string levelName = levelFolderName(song, levelSettings);
     importedLevels.insert(levelName);
     // The same song in two folders has one level.
@@ -164,15 +167,31 @@ void ImportQueue::interrupted(const std::filesystem::path& song) {
 
 void ImportQueue::failed(const std::filesystem::path& song, const std::string& reason) {
     record("stopped", song);
+    forgetRequest(song);
     setState(song, ImportState::Failed, reason);
 }
 
-ImportEntry* ImportQueue::find(const std::filesystem::path& song) {
-    const auto found = std::find_if(songEntries.begin(), songEntries.end(), [&](const ImportEntry& entry) { return entry.song == song; });
-    if (found == songEntries.end()) {
+// A request is for one level, not for those with other settings.
+void ImportQueue::forgetRequest(const std::filesystem::path& song) {
+    if (song == requestedSong) {
+        requestedSong.clear();
+    }
+}
+
+const ImportEntry* ImportQueue::find(const std::filesystem::path& song) const {
+    const auto position = entryPositions.find(song);
+    if (position == entryPositions.end()) {
         return nullptr;
     }
-    return &*found;
+    return &songEntries[position->second];
+}
+
+void ImportQueue::replaceEntries(std::vector<ImportEntry> entries) {
+    songEntries = std::move(entries);
+    entryPositions.clear();
+    for (std::size_t position = 0; position < songEntries.size(); position++) {
+        entryPositions.emplace(songEntries[position].song, position);
+    }
 }
 
 ImportEntry ImportQueue::entryFor(const std::filesystem::path& song) {
@@ -182,7 +201,7 @@ ImportEntry ImportQueue::entryFor(const std::filesystem::path& song) {
         return *known;
     }
     std::error_code failure;
-    if (std::filesystem::exists(levelsRoot / levelName / "Info.dat", failure)) {
+    if (std::filesystem::exists(levelsRoot / utf8Path(levelName) / "Info.dat", failure)) {
         return ImportEntry{song, ImportState::Ready, ""};
     }
     if (known && known->state == ImportState::Failed) {
@@ -202,12 +221,13 @@ ImportEntry ImportQueue::entryFor(const std::filesystem::path& song) {
 }
 
 void ImportQueue::setState(const std::filesystem::path& song, ImportState state, const std::string& failure) {
-    ImportEntry* entry = find(song);
-    if (!entry) {
+    const auto position = entryPositions.find(song);
+    if (position == entryPositions.end()) {
         return;
     }
-    entry->state = state;
-    entry->failure = failure;
+    ImportEntry& entry = songEntries[position->second];
+    entry.state = state;
+    entry.failure = failure;
 }
 
 void ImportQueue::readJournal() {

@@ -1,6 +1,7 @@
 #include "account_page.hpp"
 
 #include "account.hpp"
+#include "autochart/community_levels.hpp"
 #include "menu_widgets.hpp"
 #include "score_reports.hpp"
 
@@ -64,7 +65,7 @@ void addSignedOutPart(UnityEngine::Transform* root) {
     section.signedOutPart = addPart(root, "AutoChartSignedOut");
     UnityEngine::Transform* part = section.signedOutPart->get_transform();
     addLine(part, "Keep your songs and levels", firstLineBox);
-    addLine(part, "on autochart.dev", secondLineBox);
+    addLine(part, "on " + siteName(), secondLineBox);
     addSmallButton(part, "Sign in", signInBox, [] { Account::instance().signIn(); });
 }
 
@@ -72,7 +73,7 @@ void addCodePart(UnityEngine::Transform* root) {
     section.codePart = addPart(root, "AutoChartCode");
     UnityEngine::Transform* part = section.codePart->get_transform();
     addLine(part, "Enter this code on your phone or PC at", codeHintBox);
-    addText(part, addressFontSize, addressBox, cyanColor)->set_text("autochart.dev/headset");
+    addText(part, addressFontSize, addressBox, cyanColor)->set_text(siteName() + "/headset");
     section.codeText = addText(part, codeFontSize, codeBox, activeColor);
     addSmallButton(part, "Cancel", cancelBox, [] { Account::instance().cancelSignIn(); });
 }

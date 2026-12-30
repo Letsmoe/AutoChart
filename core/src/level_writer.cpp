@@ -1,12 +1,15 @@
 #include "autochart/level_writer.hpp"
 
 #include "autochart/audio.hpp"
+#include "autochart/density.hpp"
 #include "autochart/errors.hpp"
 #include "autochart/extra_rules.hpp"
 #include "autochart/lights_json.hpp"
+#include "autochart/path_text.hpp"
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <fstream>
 #include <string_view>
 #include <utility>
@@ -175,16 +178,41 @@ Json difficultyJson(const DifficultyChart& chart, const LevelInfo& info, const J
     };
 }
 
+// The name that a song browser shows in place of the difficulty's, where that says too little.
+bool needsLabel(const DifficultyChart& chart, double density) {
+    constexpr double nearUsual = 0.1;
+    return std::abs(usualDensity(chart.difficulty) - density) >= nearUsual;
+}
+
+Json densityJson(const DifficultyChart& chart, double density) {
+    Json data{{"_autoChartDensity", density}};
+    if (needsLabel(chart, density)) {
+        data["_difficultyLabel"] = densityText(density);
+    }
+    return data;
+}
+
+double jumpSpeedOf(const DifficultyChart& chart) {
+    if (chart.instantsPerSecond) {
+        return noteJumpSpeedAt(*chart.instantsPerSecond);
+    }
+    return noteJumpSpeed(chart.difficulty);
+}
+
 Json difficultyBeatmapJson(const DifficultyChart& chart) {
-    return Json{
+    Json beatmap{
         {"_difficulty", difficultyName(chart.difficulty)},
         {"_difficultyRank", difficultyRank(chart.difficulty)},
         {"_beatmapFilename", difficultyFileName(chart.difficulty)},
-        {"_noteJumpMovementSpeed", noteJumpSpeed(chart.difficulty)},
+        {"_noteJumpMovementSpeed", jumpSpeedOf(chart)},
         {"_noteJumpStartBeatOffset", 0},
         {"_beatmapColorSchemeIdx", 0},
         {"_environmentNameIdx", 0},
     };
+    if (chart.instantsPerSecond) {
+        beatmap["_customData"] = densityJson(chart, *chart.instantsPerSecond);
+    }
+    return beatmap;
 }
 
 Json infoJson(const LevelInfo& info, const std::vector<DifficultyChart>& charts) {
@@ -223,7 +251,7 @@ void writeJson(const std::filesystem::path& path, const Json& content) {
     file << content.dump(-1, ' ', false, Json::error_handler_t::replace);
     file.close();
     if (!file) {
-        throw UserError("Could not write the level. The headset's storage may be full.");
+        throw UserError("Could not write the level. The storage may be full.");
     }
 }
 
@@ -244,6 +272,15 @@ bool isContinuationByte(char byte) {
 double noteJumpSpeed(Difficulty difficulty) {
     constexpr std::array<double, 5> speeds{10, 10, 12, 15, 17};
     return speeds[static_cast<std::size_t>(difficulty)];
+}
+
+double noteJumpSpeedAt(double density) {
+    std::vector<DensityPoint> points;
+    for (Difficulty difficulty : allDifficulties) {
+        points.push_back({.density = usualDensity(difficulty), .value = noteJumpSpeed(difficulty)});
+    }
+    points.push_back({.density = maxDensity, .value = 21});
+    return std::round(valueAtDensity(points, density) * 2) / 2;
 }
 
 void writeLevelFiles(const std::filesystem::path& folder, const LevelInfo& info, const std::vector<DifficultyChart>& charts,
@@ -281,9 +318,9 @@ std::string sanitizedFileName(const std::string& name, std::size_t maxBytes) {
 std::filesystem::path publishLevel(const std::filesystem::path& temporaryFolder, const std::filesystem::path& levelsRoot,
                                    const std::string& baseName) {
     std::filesystem::create_directories(levelsRoot);
-    std::filesystem::path destination = levelsRoot / baseName;
+    std::filesystem::path destination = levelsRoot / utf8Path(baseName);
     for (int copy = 2; std::filesystem::exists(destination); copy++) {
-        destination = levelsRoot / (baseName + " (" + std::to_string(copy) + ")");
+        destination = levelsRoot / utf8Path(baseName + " (" + std::to_string(copy) + ")");
     }
     std::filesystem::rename(temporaryFolder, destination);
     return destination;

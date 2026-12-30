@@ -35,8 +35,16 @@ public:
     const std::string& searchFailure() const {
         return failedSearch;
     }
+    // What is searched for.
+    const std::string& searchedWords() const {
+        return query;
+    }
 
     void download(const CommunityLevel& level);
+    // Whether any level is being downloaded or waits for it.
+    bool hasDownloads() const {
+        return !downloads.empty();
+    }
     void cancelDownload(const CommunityLevel& level);
     // Whether the level is being downloaded or waits for it.
     bool isDownloading(const CommunityLevel& level) const;
@@ -46,17 +54,27 @@ public:
     std::string downloadFailure(const CommunityLevel& level) const;
 
     bool isInstalled(const CommunityLevel& level) const;
+    // For levels that did not come through a search: scores and ghosts need to know the version in the folder.
+    void rememberIfInstalled(const CommunityLevel& level) const;
     std::filesystem::path levelFolder(const CommunityLevel& level) const;
     // Of an installed level.
     std::optional<std::filesystem::path> songFile(const CommunityLevel& level) const;
     // The mod's own cover until the level's is there.
     std::filesystem::path cover(const CommunityLevel& level) const;
+    // Also loads the covers of these levels, in place of the ones asked for before.
+    void showCovers(std::vector<CommunityLevel> levels);
+    // Holds the folders of all levels.
+    const std::filesystem::path& levelsFolder() const {
+        return levelsRoot;
+    }
 
     void resume();
     void pause();
 
     // Called when the levels, a cover or a download changed.
     std::function<void()> onChanged;
+    // Called when a download ended, however it did.
+    std::function<void(JobOutcome)> onDownloadEnded;
 
 private:
     using Clock = std::chrono::steady_clock;
@@ -74,7 +92,7 @@ private:
     void continueSearch();
     void finishSearch(const Request& request, const CommunityPage& page, JobOutcome outcome, const std::string& text);
     void addLevels(const CommunityPage& page);
-    void rememberIfInstalled(const CommunityLevel& level) const;
+    void addMissingCovers(const std::vector<CommunityLevel>& levels, std::vector<CommunityLevel>& batch) const;
     void loadCovers();
     void continueDownloads();
     void finishDownload(const CommunityLevel& level, JobOutcome outcome, const std::string& text);
@@ -97,6 +115,8 @@ private:
     std::string failedSearch;
     std::vector<CommunityLevel> found;
 
+    // Besides the found levels.
+    std::vector<CommunityLevel> coveredLevels;
     std::set<std::filesystem::path> triedCovers;
     std::set<std::filesystem::path> loadedCovers;
 

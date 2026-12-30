@@ -1,6 +1,7 @@
 // End-to-end runs with the real model files; run from the project root.
 #include "testing.hpp"
 
+#include "autochart/density.hpp"
 #include "autochart/generation.hpp"
 #include "autochart/level_writer.hpp"
 #include "autochart/parallel.hpp"
@@ -218,6 +219,34 @@ TEST(generatedChartsKeepTheirDifficultysRules) {
             mask.record(Hand::Right, *instant.right, seconds);
         }
     }
+}
+
+TEST(aDensityDecidesHowManyNotesComeAndIsWrittenDown) {
+    const CancellationToken cancellation;
+    GenerationContext context{cancellation, ignoreProgress, {}};
+    const std::unique_ptr<ChartModel> model = loadChartModel({"models/beat-saber", true, 2});
+    const StereoAudio audio = clickTrack(20, 44100);
+    const auto countAt = [&](std::optional<double> density) {
+        ChartRequest request{.difficulties = {Difficulty::Hard}, .extras = {}, .seed = 7};
+        request.densities = sameDensity(request.difficulties, density);
+        return model->generate(audio, request, context).charts.front().instants.size();
+    };
+    CHECK(countAt(1) < countAt(std::nullopt) && countAt(std::nullopt) == countAt(2.82));
+
+    const ChartRequest mixed{
+        .difficulties = {Difficulty::Easy, Difficulty::Hard}, .extras = {}, .seed = 7, .densities = {{Difficulty::Easy, 5}}};
+    const std::vector<ModelChart> charts = model->generate(audio, mixed, context).charts;
+    CHECK(charts[0].instants.size() > charts[1].instants.size() && charts[1].instants.size() == countAt(std::nullopt));
+
+    const std::filesystem::path folder = workDirectory / "density-level";
+    std::filesystem::create_directories(folder);
+    DifficultyChart dense{.difficulty = Difficulty::ExpertPlus, .instants = {}, .instantBeats = {}, .extras = {}, .instantsPerSecond = 8};
+    DifficultyChart usual{.difficulty = Difficulty::Hard, .instants = {}, .instantBeats = {}, .extras = {}, .instantsPerSecond = 2.8};
+    writeLevelFiles(folder, {}, {usual, dense}, std::vector<LightEvent>{});
+    const nlohmann::json written = readJson(folder / "Info.dat")["_difficultyBeatmapSets"][0]["_difficultyBeatmaps"];
+    CHECK(written[0]["_customData"] == nlohmann::json({{"_autoChartDensity", 2.8}}));
+    CHECK(written[1]["_customData"]["_difficultyLabel"] == "8.0/s" && written[1]["_customData"]["_autoChartDensity"] == 8);
+    CHECK(written[1]["_noteJumpMovementSpeed"] == 19);
 }
 
 TEST(switchedOffExtrasAreLeftOut) {

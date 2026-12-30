@@ -25,6 +25,7 @@ licenceFiles = {
     "ONNX Runtime": thirdPartyDirectory / "ort-linux" / "LICENSE",
     "libogg": thirdPartyDirectory / "libogg" / "COPYING",
     "libvorbis": thirdPartyDirectory / "libvorbis" / "COPYING",
+    "Monocypher": thirdPartyDirectory / "monocypher" / "LICENCE.md",
     "Third-party components of ONNX Runtime": thirdPartyDirectory / "ort-linux" / "ThirdPartyNotices.txt",
 }
 

@@ -5,6 +5,8 @@
 #include "autochart/errors.hpp"
 #include "autochart/level_writer.hpp"
 #include "autochart/parallel.hpp"
+#include "autochart/path_text.hpp"
+#include "autochart/thread_priority.hpp"
 #include "autochart/vorbis_writer.hpp"
 
 #include <chrono>
@@ -23,14 +25,14 @@ double secondsSince(std::chrono::steady_clock::time_point started) {
 
 LevelInfo levelInfo(const GenerationRequest& request, double durationSeconds, double beatsPerMinute, int framesPerSecond) {
     LevelInfo info{
-        .songName = request.songPath.stem().string(),
+        .songName = utf8Text(request.songPath.stem()),
         .songSubName = "",
         .songAuthorName = "Unknown",
         .levelAuthorName = "AutoChart",
         .beatsPerMinute = beatsPerMinute,
         .songDurationSeconds = durationSeconds,
         .framesPerSecond = framesPerSecond,
-        .coverFileName = "cover" + request.coverPath.extension().string(),
+        .coverFileName = "cover" + utf8Text(request.coverPath.extension()),
     };
     const std::size_t separator = info.songName.find(" - ");
     if (separator != std::string::npos) {
@@ -69,7 +71,7 @@ struct TimedCharts {
 };
 
 // A level has one tempo, so it is fitted to the notes of all its difficulties together.
-TimedCharts fitTempo(const std::vector<Difficulty>& difficulties, const std::vector<ModelChart>& charts, const TempoFitter& fitter) {
+TimedCharts fitTempo(const ChartRequest& request, const std::vector<ModelChart>& charts, const TempoFitter& fitter) {
     std::vector<Instant> instants;
     for (const ModelChart& chart : charts) {
         instants.insert(instants.end(), chart.instants.begin(), chart.instants.end());
@@ -83,7 +85,8 @@ TimedCharts fitTempo(const std::vector<Difficulty>& difficulties, const std::vec
         const std::vector<double> noteBeats(beats, beats + notes.size());
         beats += notes.size();
         if (!notes.empty()) {
-            timed.charts.push_back(DifficultyChart{difficulties[index], notes, noteBeats, charts[index].extras});
+            const Difficulty difficulty = request.difficulties[index];
+            timed.charts.push_back(DifficultyChart{difficulty, notes, noteBeats, charts[index].extras, request.densityOf(difficulty)});
         }
     }
     return timed;
@@ -122,7 +125,9 @@ GenerationResult generateLevel(const GenerationRequest& request, AudioDecoder& d
     result.songDurationSeconds = audio.durationSeconds();
 
     std::filesystem::create_directories(request.levelFolder);
+    const ThreadPriority priority;
     std::future<double> songFile = std::async(besideCaller(), [&] {
+        priority.adopt();
         const auto encodingStarted = std::chrono::steady_clock::now();
         writeSongFile(request, audio, cancellation);
         return secondsSince(encodingStarted);
@@ -131,7 +136,7 @@ GenerationResult generateLevel(const GenerationRequest& request, AudioDecoder& d
     GenerationContext context{.cancellation = cancellation, .reportProgress = reportProgress, .timings = {}};
     const SongCharts song = model.generate(audio, request.charts, context);
     result.timings.model = context.timings;
-    const TimedCharts timing = fitTempo(request.charts.difficulties, song.charts, tempoFitter);
+    const TimedCharts timing = fitTempo(request.charts, song.charts, tempoFitter);
     if (timing.charts.empty()) {
         throw UserError("No notes were found in this song.");
     }

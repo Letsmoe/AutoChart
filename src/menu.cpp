@@ -1,5 +1,6 @@
 #include "menu.hpp"
 
+#include "accessibility_controls.hpp"
 #include "account.hpp"
 #include "account_page.hpp"
 #include "autochart/chart.hpp"
@@ -9,19 +10,31 @@
 #include "community_library.hpp"
 #include "community_page.hpp"
 #include "decoded_songs.hpp"
+#include "friend_library.hpp"
+#include "friends_page.hpp"
+#include "ghost_race.hpp"
 #include "importer.hpp"
+#include "installed_levels.hpp"
+#include "installed_page.hpp"
 #include "job_runner.hpp"
 #include "level_options.hpp"
 #include "level_player.hpp"
+#include "level_queue.hpp"
 #include "main.hpp"
 #include "menu_screens.hpp"
 #include "menu_widgets.hpp"
 #include "paths.hpp"
+#include "playlist_library.hpp"
+#include "race_page.hpp"
 #include "saber_library.hpp"
 #include "saber_page.hpp"
 #include "saber_pictures.hpp"
+#include "score_dares.hpp"
 #include "song_covers.hpp"
 #include "song_preview.hpp"
+#include "update_part.hpp"
+#include "weekly_challenge.hpp"
+#include "workout_page.hpp"
 
 #include "bsml/shared/BSML-Lite.hpp"
 #include "bsml/shared/BSML.hpp"
@@ -44,12 +57,12 @@
 namespace autochart {
 namespace {
 
-constexpr Box searchBox{-37, 28, 66, 8};
-constexpr Box filterBox{-37, 19.5f, 66, 6};
+constexpr Box searchBox{-47, 28, 46, 8};
+constexpr Box workoutBox{-14, 28, 20, 8};
+constexpr Box filterBox{-37, 19.5f, 66, 7};
 constexpr Box listBox{-37, -12, 66, 56};
 
 constexpr Box statusBox{37, -9.5f, 62, 8};
-constexpr Box difficultyBox{37, -16, 62, 6.5f};
 
 constexpr Box clockBox{37, -11, 62, 20};
 constexpr Box stepBox{37, -18.5f, 62, 8};
@@ -59,7 +72,6 @@ constexpr Box cancelBox{37, -32, 26, 7};
 // The panel to the left, with the account and the options.
 constexpr Box sidePanelBox{0, -1, 96, 82};
 
-constexpr float filterFontSize = 3;
 constexpr float readyFontSize = 4.6f;
 
 // The share of the remaining way that the progress bar moves in a second is about 1 - e^-6.
@@ -67,12 +79,16 @@ constexpr float progressSpeed = 6;
 constexpr float pulseSeconds = 0.6f;
 constexpr float pulseSize = 0.14f;
 
-// The last ones show the site's levels, and sabers, in place of the headset's songs.
-enum class SongFilter { All, Playable, NotPlayed, Community, Sabers };
+// The last ones show the site's levels, friends, sabers and the levels that others made, in place of the headset's songs.
+enum class SongFilter { All, Playable, NotPlayed, Community, Friends, Sabers, Installed };
 
 struct Panel {
     UnityW<HMUI::ViewController> viewController;
     UnityW<BSML::CustomListTableData> songList;
+    UnityW<BSML::DropdownListSetting> filter;
+
+    // Search, filter and the workout button, which a running workout has no use for.
+    UnityW<UnityEngine::GameObject> browsingPart;
 
     // The card's parts that are shown and hidden together.
     UnityW<UnityEngine::GameObject> songPart;
@@ -84,6 +100,7 @@ struct Panel {
     UnityW<HMUI::CurvedTextMeshPro> artistText;
 
     UnityW<HMUI::CurvedTextMeshPro> statusText;
+    std::shared_ptr<DifficultyChoice> difficulty;
     UnityW<UnityEngine::UI::Button> playButton;
     UnityW<UnityEngine::UI::Button> generateButton;
 
@@ -113,6 +130,19 @@ bool isCommunityOpen() {
 
 bool areSabersOpen() {
     return songFilter == SongFilter::Sabers;
+}
+
+bool areFriendsOpen() {
+    return songFilter == SongFilter::Friends;
+}
+
+bool areInstalledOpen() {
+    return songFilter == SongFilter::Installed;
+}
+
+// Whether the list holds the songs of the headset.
+bool areSongsOpen() {
+    return !isCommunityOpen() && !areSabersOpen() && !areFriendsOpen() && !areInstalledOpen() && !isWorkoutShown();
 }
 
 // Null if the song is not on the headset.
@@ -150,7 +180,9 @@ bool isListed(const ImportEntry& entry) {
         case SongFilter::NotPlayed:
             return entry.state == ImportState::Ready && !wasEntryPlayed(entry);
         case SongFilter::Community:
+        case SongFilter::Friends:
         case SongFilter::Sabers:
+        case SongFilter::Installed:
             return false;
     }
 }
@@ -244,6 +276,7 @@ void showParts(bool isWatching) {
     panel.songPart->SetActive(true);
     panel.progressPart->SetActive(isWatching);
     panel.choicePart->SetActive(!isWatching);
+    panel.difficulty->show();
 }
 
 void showStatusText(const std::string& text, float fontSize, UnityEngine::Color color) {
@@ -322,20 +355,52 @@ void hideSongCard() {
     panel.choicePart->SetActive(false);
 }
 
-void showCard() {
-    if (areSabersOpen()) {
+// Hiding a card also ends what it waits for, so the open one stays.
+void hideOtherCards() {
+    const bool isPageShown = !isWorkoutShown();
+    if (isPageShown) {
+        hideWorkoutCard();
+    }
+    if (!areSongsOpen()) {
         hideSongCard();
+    }
+    if (!isPageShown || !isCommunityOpen()) {
         hideCommunityCard();
+    }
+    if (!isPageShown || !areFriendsOpen()) {
+        hideFriendsCard();
+    }
+    if (!isPageShown || !areSabersOpen()) {
+        hideSaberCard();
+    }
+    if (!isPageShown || !areInstalledOpen()) {
+        hideInstalledCard();
+    }
+}
+
+void showCard() {
+    panel.browsingPart->SetActive(!LevelQueue::instance().run().isActive());
+    hideOtherCards();
+    if (isWorkoutShown()) {
+        showWorkoutCard();
+        return;
+    }
+    if (areFriendsOpen()) {
+        showFriendsCard();
+        return;
+    }
+    if (areSabersOpen()) {
         showSaberCard();
         return;
     }
-    hideSaberCard();
     if (isCommunityOpen()) {
-        hideSongCard();
         showCommunityCard();
         return;
     }
-    hideCommunityCard();
+    if (areInstalledOpen()) {
+        showInstalledCard();
+        return;
+    }
     if (const ImportEntry* entry = selectedEntry()) {
         showSong(*entry);
         return;
@@ -371,12 +436,24 @@ void animatePulse() {
 
 void animateFrame() {
     animateAccountSection();
+    animateUpdatePart();
+    animateWorkoutCard();
+    if (isWorkoutShown()) {
+        return;
+    }
     if (isCommunityOpen()) {
         animateCommunityCard();
         return;
     }
+    if (areFriendsOpen()) {
+        animateFriendsCard();
+        return;
+    }
     if (areSabersOpen()) {
         animateSaberCard();
+        return;
+    }
+    if (!areSongsOpen()) {
         return;
     }
     if (!watchedSong.empty()) {
@@ -426,12 +503,24 @@ void addEntryRow(Rows& rows, const ImportEntry& entry) {
 // Fills the list's rows. The selected song may be missing from them.
 void updateRows() {
     listedSongs.clear();
+    if (isWorkoutShown()) {
+        panel.songList->data = workoutRows();
+        return;
+    }
     if (isCommunityOpen()) {
         panel.songList->data = communityRows();
         return;
     }
     if (areSabersOpen()) {
         panel.songList->data = saberRows();
+        return;
+    }
+    if (areFriendsOpen()) {
+        panel.songList->data = friendRows();
+        return;
+    }
+    if (areInstalledOpen()) {
+        panel.songList->data = installedRows();
         return;
     }
     auto rows = Rows::New();
@@ -453,11 +542,20 @@ std::optional<int> selectedSongRow() {
 }
 
 std::optional<int> selectedRow() {
+    if (isWorkoutShown()) {
+        return selectedWorkoutRow();
+    }
     if (isCommunityOpen()) {
         return selectedCommunityRow();
     }
     if (areSabersOpen()) {
         return selectedSaberRow();
+    }
+    if (areFriendsOpen()) {
+        return selectedFriendRow();
+    }
+    if (areInstalledOpen()) {
+        return selectedInstalledRow();
     }
     return selectedSongRow();
 }
@@ -480,18 +578,30 @@ void showSongs() {
 void searchSite() {
     if (isCommunityOpen()) {
         CommunityLibrary::instance().search(searchText);
+        WeeklyChallenge::instance().refresh();
     }
     if (areSabersOpen()) {
         searchSabers(searchText);
     }
+    if (areFriendsOpen()) {
+        searchFriends(searchText);
+    }
+    if (areInstalledOpen()) {
+        searchInstalled(searchText);
+    }
+}
+
+void showRowsFromTop() {
+    updateRows();
+    panel.songList->tableView->ReloadData();
+    markSelectedRow();
 }
 
 // Shows the search's or filter's songs from the top.
 void showFilteredSongs() {
+    closeWorkoutSetup();
     searchSite();
-    updateRows();
-    panel.songList->tableView->ReloadData();
-    markSelectedRow();
+    showRowsFromTop();
     showCard();
 }
 
@@ -503,8 +613,15 @@ void showImports() {
     showCard();
 }
 
+// The friends page and a workout show the site's levels too.
 void showCommunityChange() {
-    if (isCommunityOpen()) {
+    if (isCommunityOpen() || areFriendsOpen() || isWorkoutShown()) {
+        showImports();
+    }
+}
+
+void showFriendsChange() {
+    if (areFriendsOpen()) {
         showImports();
     }
 }
@@ -515,9 +632,24 @@ void showSaberChange() {
     }
 }
 
+void showInstalledChange() {
+    if (areInstalledOpen()) {
+        showImports();
+    }
+}
+
+// When the list turns into another one, such as a workout's, or back.
+void showOtherRows() {
+    if (!isMenuOpen()) {
+        return;
+    }
+    showRowsFromTop();
+    showCard();
+}
+
 // The headset's songs may change at any time without the pages of the site needing it.
 void showSongChange() {
-    if (!isCommunityOpen() && !areSabersOpen()) {
+    if (areSongsOpen()) {
         showImports();
     }
 }
@@ -543,12 +675,25 @@ void decodeAhead() {
 }
 
 void selectRow(int row) {
+    // The workout's levels are only shown, in their order.
+    if (isWorkoutShown()) {
+        markSelectedRow();
+        return;
+    }
     if (isCommunityOpen()) {
         selectCommunityRow(row);
         return;
     }
     if (areSabersOpen()) {
         selectSaberRow(row);
+        return;
+    }
+    if (areFriendsOpen()) {
+        selectFriendRow(row);
+        return;
+    }
+    if (areInstalledOpen()) {
+        selectInstalledRow(row);
         return;
     }
     if (row < 0 || row >= static_cast<int>(listedSongs.size())) {
@@ -590,9 +735,65 @@ void cancelSelectedSong() {
 }
 
 void showAccountChange() {
-    if (isMenuOpen()) {
-        showAccountSection();
+    if (!isMenuOpen()) {
+        return;
     }
+    showAccountSection();
+    // Voting is only offered to a linked headset.
+    if (isCommunityOpen()) {
+        WeeklyChallenge::instance().refresh();
+    }
+    // The friends depend on who is signed in.
+    if (areFriendsOpen()) {
+        searchSite();
+        showImports();
+    }
+}
+
+void openPage(SongFilter filter) {
+    songFilter = filter;
+    setSelect(panel.filter, static_cast<int>(filter));
+    showFilteredSongs();
+}
+
+// Goes on to the song's own card, where its level is generated or already there.
+void generateTakenSong(const std::filesystem::path& song) {
+    clearInstalledNotice();
+    // It is found when the menu opens again.
+    if (!isMenuOpen()) {
+        return;
+    }
+    Importer::instance().rescan();
+    prepareCovers();
+    selectedSong = song;
+    notice.clear();
+    const ImportEntry* entry = selectedEntry();
+    if (entry && entry->state != ImportState::Ready) {
+        generateSelectedSong();
+    }
+    if (areInstalledOpen()) {
+        openPage(SongFilter::All);
+    }
+}
+
+void showTakingFailure(const std::string& text) {
+    showInstalledNotice(text);
+    showInstalledChange();
+}
+
+// A level sent from the site opens by itself, on the page of the site's levels.
+void showSentDare() {
+    // It stays waiting while a workout or playlist runs.
+    if (!isMenuOpen() || LevelQueue::instance().run().isActive()) {
+        return;
+    }
+    const std::optional<SentDare> sent = ScoreDares::instance().takeSent();
+    if (!sent) {
+        return;
+    }
+    songFilter = SongFilter::Community;
+    openSentDare(*sent);
+    openPage(SongFilter::Community);
 }
 
 void addSearch(UnityEngine::Transform* root) {
@@ -605,24 +806,19 @@ void addSearch(UnityEngine::Transform* root) {
 }
 
 void addFilter(UnityEngine::Transform* root) {
-    const std::vector<std::string_view> names{"All", "Playable", "Not played", "Community", "Sabers"};
-    auto* filter = addSegments(root, names, static_cast<int>(songFilter), filterBox, [](int index) {
+    const std::vector<std::string_view> names{"All songs", "Playable", "Not played", "Community", "Friends", "Sabers", "Installed levels"};
+    panel.filter = addSelect(root, "Show", names, static_cast<int>(songFilter), filterBox, [](int index) {
         songFilter = static_cast<SongFilter>(index);
         showFilteredSongs();
     });
-    // Five names are too wide at the usual size, which is only read when they are set.
-    filter->_fontSize = filterFontSize;
-    setSegments(filter, names, static_cast<int>(songFilter));
 }
 
-void addDifficulty(UnityEngine::Transform* root) {
-    addSegments(root, {"Easy", "Normal", "Hard", "Expert", "Expert+"}, static_cast<int>(Importer::instance().difficulty()), difficultyBox,
-                [](int index) {
-                    notice.clear();
-                    LevelSettings settings = Importer::instance().chosenSettings();
-                    settings.difficulty = allDifficulties.at(index);
-                    Importer::instance().setSettings(settings);
-                });
+void addBrowsingPart(UnityEngine::Transform* root) {
+    panel.browsingPart = addPart(root, "AutoChartBrowsing");
+    UnityEngine::Transform* part = panel.browsingPart->get_transform();
+    addSearch(part);
+    addFilter(part);
+    addSmallButton(part, "Workout", workoutBox, toggleWorkoutSetup);
 }
 
 void addSongList(UnityEngine::Transform* root) {
@@ -643,9 +839,11 @@ void addChoicePart(UnityEngine::Transform* root) {
     panel.choicePart = addPart(root, "AutoChartChoice");
     UnityEngine::Transform* part = panel.choicePart->get_transform();
     panel.statusText = addText(part, statusFontSize, statusBox, mutedColor);
-    addDifficulty(part);
+    panel.difficulty = addDifficultyChoice(part, [] { notice.clear(); });
     panel.playButton = addMainButton(part, "Play", playSelectedSong);
     panel.generateButton = addMainButton(part, "Generate", generateSelectedSong);
+    place(panel.playButton.ptr(), lowActionBox);
+    place(panel.generateButton.ptr(), lowActionBox);
 }
 
 void addProgressPart(UnityEngine::Transform* root) {
@@ -660,8 +858,7 @@ void addProgressPart(UnityEngine::Transform* root) {
 void buildPanel(HMUI::ViewController* viewController) {
     panel.viewController = viewController;
     UnityEngine::Transform* root = viewController->get_transform();
-    addSearch(root);
-    addFilter(root);
+    addBrowsingPart(root);
     addSongList(root);
     addBackground(root, cardBox);
     addSongPart(root);
@@ -669,6 +866,10 @@ void buildPanel(HMUI::ViewController* viewController) {
     addProgressPart(root);
     buildCommunityCard(root);
     buildSaberCard(root);
+    buildFriendsCard(root);
+    buildInstalledCard(root);
+    addRacePart(root);
+    buildWorkoutCard(root, showOtherRows);
 }
 
 }
@@ -689,23 +890,42 @@ void activateMenu(HMUI::ViewController* viewController, bool firstActivation, bo
         Importer::instance().onChanged = showSongChange;
         SongCovers::instance().onChanged = showSongChange;
         CommunityLibrary::instance().onChanged = showCommunityChange;
+        WeeklyChallenge::instance().onChanged = showCommunityChange;
+        PlaylistLibrary::instance().onChanged = showCommunityChange;
         SaberLibrary::instance().onChanged = showSaberChange;
         SaberPictures::instance().onTaken = showSaberChange;
         Account::instance().onChanged = showAccountChange;
+        // Changed levels have no ghosts.
+        setAccessibilityListener(showCommunityChange);
+        FriendLibrary::instance().onChanged = showFriendsChange;
+        GhostRace::instance().onChanged = [] {
+            showCommunityRaceChange();
+            showFriendsRaceChange();
+        };
+        ScoreDares::instance().onSent = showSentDare;
+        InstalledLevels::instance().onChanged = showInstalledChange;
+        InstalledLevels::instance().onTaken = generateTakenSong;
+        InstalledLevels::instance().onFailed = showTakingFailure;
     }
     // After a level the panel comes back without being added again, and the notice holds the result.
     if (addedToHierarchy) {
         notice.clear();
         clearCommunityNotice();
+        clearFriendsNotice();
+        clearInstalledNotice();
         searchSite();
+        PlaylistLibrary::instance().refresh();
     }
     Importer::instance().rescan();
     prepareCovers();
     showSongs();
     showCard();
     showAccountSection();
+    showAccessibilityPanel();
     animate();
     resumeBackgroundWork();
+    // One that came while the menu was closed
+    showSentDare();
 }
 
 void registerMenu() {

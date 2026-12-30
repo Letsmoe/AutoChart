@@ -34,7 +34,7 @@ public:
         if (status.empty()) {
             throw UserError("No connection");
         }
-        deliver(std::stoi(status), receive);
+        deliver(std::stoi(status), request, receive);
         return std::stoi(status);
     }
 
@@ -43,9 +43,10 @@ private:
         return shellQuoted((scratch / name).string());
     }
 
-    void deliver(int status, const BodyReceiver& receive) const {
+    void deliver(int status, const HttpRequest& request, const BodyReceiver& receive) const {
         std::ifstream answer(scratch / "answer", std::ios::binary);
-        if (status >= 300 || !answer) {
+        const bool isKeptRefusal = request.keepsRefusalBody && status >= 400 && status < 500;
+        if ((status >= 300 && !isKeptRefusal) || !answer) {
             return;
         }
         const std::string content{std::istreambuf_iterator<char>(answer), std::istreambuf_iterator<char>()};

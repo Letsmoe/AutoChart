@@ -7,6 +7,7 @@
 #include "UnityEngine/Rect.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 
 namespace autochart {
@@ -99,6 +100,14 @@ void SaberModel::setColors(const Triple& own, const Triple& other) {
             glow.model.setColor(other);
         }
     }
+}
+
+void SaberModel::setFaintColors(const Triple& own, const Triple& other, float opacity) {
+    std::vector<Color8> colors = drawing.colors(own, other);
+    for (Color8& color : colors) {
+        color.alpha = static_cast<std::uint8_t>(std::lround(opacity * 255));
+    }
+    painted.setColors(colors);
 }
 
 void SaberModel::setLayer(int layer) {

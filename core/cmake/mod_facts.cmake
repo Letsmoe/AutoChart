@@ -1,0 +1,30 @@
+# What a build says about itself when it looks for updates. scripts/make_update.py writes the same into updates.
+
+# "id version, id version" from the "dependencies" of a Quest mod's manifest.
+function(quest_requirements manifest output)
+    string(JSON count LENGTH "${manifest}" dependencies)
+    math(EXPR last "${count} - 1")
+    set(requirements "")
+    foreach(index RANGE ${last})
+        string(JSON id GET "${manifest}" dependencies ${index} id)
+        string(JSON version GET "${manifest}" dependencies ${index} version)
+        list(APPEND requirements "${id} ${version}")
+    endforeach()
+    list(JOIN requirements ", " text)
+    set(${output} "${text}" PARENT_SCOPE)
+endfunction()
+
+# "id version, id version" from the "dependsOn" of a PC mod's manifest, in the order of the ids.
+function(pc_requirements manifest output)
+    string(JSON count LENGTH "${manifest}" dependsOn)
+    math(EXPR last "${count} - 1")
+    set(requirements "")
+    foreach(index RANGE ${last})
+        string(JSON id MEMBER "${manifest}" dependsOn ${index})
+        string(JSON version GET "${manifest}" dependsOn ${id})
+        list(APPEND requirements "${id} ${version}")
+    endforeach()
+    list(SORT requirements)
+    list(JOIN requirements ", " text)
+    set(${output} "${text}" PARENT_SCOPE)
+endfunction()

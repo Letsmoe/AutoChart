@@ -74,12 +74,14 @@ public:
     void failed(const std::filesystem::path& song, const std::string& reason);
 
 private:
-    ImportEntry* find(const std::filesystem::path& song);
+    const ImportEntry* find(const std::filesystem::path& song) const;
+    void replaceEntries(std::vector<ImportEntry> entries);
     ImportEntry entryFor(const std::filesystem::path& song);
     // Returns which levels stand for one of the entries now.
     std::vector<bool> claimAccountLevels(std::vector<ImportEntry>& entries) const;
     void claimAccountLevel(ImportEntry& entry, std::vector<bool>& isClaimed) const;
     void markDeletedAccountLevel(ImportEntry& entry) const;
+    void forgetRequest(const std::filesystem::path& song);
     void setState(const std::filesystem::path& song, ImportState state, const std::string& failure = "");
     void readJournal();
     void applyJournalEntry(const std::string& event, const std::string& levelName);
@@ -89,6 +91,8 @@ private:
     std::filesystem::path journalFile;
     LevelSettings levelSettings;
     std::vector<ImportEntry> songEntries;
+    // Where each song is among the entries.
+    std::map<std::filesystem::path, std::size_t> entryPositions;
     std::vector<std::filesystem::path> songFiles;
     std::vector<AccountLevel> accountLevels;
     std::filesystem::path requestedSong;

@@ -1,5 +1,6 @@
 #include "level_options.hpp"
 
+#include "autochart/density.hpp"
 #include "importer.hpp"
 #include "menu_widgets.hpp"
 
@@ -8,6 +9,7 @@
 #include "TMPro/TextAlignmentOptions.hpp"
 
 #include <array>
+#include <format>
 #include <string>
 
 namespace autochart {
@@ -21,6 +23,9 @@ constexpr Box stageLabelBox{-33, -36, 16, 8};
 constexpr Box previousStageBox{-18, -36, 10, 8};
 constexpr Box stageBox{5, -36, 34, 8};
 constexpr Box nextStageBox{30, -36, 10, 8};
+constexpr Box difficultyBox{37, -16, 62, 6.5f};
+constexpr Box densityBox{37, -23.5f, 62, 6.5f};
+constexpr double extremeDensity = 7;
 
 constexpr float headingFontSize = 5;
 constexpr float stageFontSize = 4;
@@ -97,6 +102,25 @@ void addStage(UnityEngine::Transform* root) {
     showStage();
 }
 
+std::string densitySliderText(double density) {
+    const std::string text = std::format("{:.1f} notes/s", density);
+    if (density >= extremeDensity) {
+        return "Extreme, " + text;
+    }
+    return text;
+}
+
+BSML::SliderSetting* addDensitySlider(UnityEngine::Transform* root, double density, const std::function<void(double)>& onChange) {
+    BSML::SliderSetting* setting =
+        BSML::Lite::CreateSliderSetting(root, "", densityStep, density, minDensity, maxDensity, 0, true, {densityBox.x, densityBox.y},
+                                        [onChange](float chosen) { onChange(nearestStep(chosen, densityStep)); });
+    setting->formatter = [](float shown) { return StringW(densitySliderText(nearestStep(shown, densityStep))); };
+    place(setting->get_transform().cast<UnityEngine::RectTransform>(), densityBox);
+    setting->slider->get_transform().cast<UnityEngine::RectTransform>()->set_sizeDelta({densityBox.width, 0});
+    setting->ReceiveValue();
+    return setting;
+}
+
 }
 
 void buildLevelOptions(UnityEngine::Transform* root, const std::function<void()>& onChange) {
@@ -106,6 +130,44 @@ void buildLevelOptions(UnityEngine::Transform* root, const std::function<void()>
         addSwitch(root, index);
     }
     addStage(root);
+}
+
+void DifficultyChoice::show() {
+    const LevelSettings& settings = Importer::instance().chosenSettings();
+    const int chosen = static_cast<int>(settings.difficulty);
+    if (difficulties->get_selectedCellNumber() != chosen) {
+        difficulties->SelectCellWithNumber(chosen);
+    }
+    const float step = static_cast<float>(densityStepOf(settings));
+    if (density->get_Value() != step) {
+        density->set_Value(step);
+        // A choice of the last value is left out, even if another one was set since.
+        density->lastValue = step;
+    }
+}
+
+std::shared_ptr<DifficultyChoice> addDifficultyChoice(UnityEngine::Transform* root, const std::function<void()>& onChange) {
+    const auto choice = std::make_shared<DifficultyChoice>();
+    const auto choose = [choice, onChange](const LevelSettings& settings) {
+        onChange();
+        Importer::instance().setSettings(settings);
+        choice->show();
+    };
+    const LevelSettings& current = Importer::instance().chosenSettings();
+    choice->difficulties = addSegments(root, {"Easy", "Normal", "Hard", "Expert", "Expert+"}, static_cast<int>(current.difficulty),
+                                       difficultyBox, [choose](int index) {
+                                           LevelSettings settings = Importer::instance().chosenSettings();
+                                           settings.difficulty = allDifficulties.at(index);
+                                           settings.instantsPerSecond.reset();
+                                           choose(settings);
+                                       });
+    choice->density = addDensitySlider(root, densityStepOf(current), [choose](double density) {
+        const LevelSettings settings = Importer::instance().chosenSettings();
+        if (density != densityStepOf(settings)) {
+            choose(settingsAtStep(settings, density));
+        }
+    });
+    return choice;
 }
 
 }

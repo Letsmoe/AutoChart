@@ -11,6 +11,9 @@ namespace autochart {
 // Returns false if there is none.
 bool writeCover(const std::filesystem::path& song, const std::filesystem::path& destination);
 
+// Writes a smaller copy of the image, for long lists. Returns false if the image cannot be read.
+bool writeSmallCover(const std::filesystem::path& image, const std::filesystem::path& destination);
+
 // Writes the song's cover into the folder and returns it, or the mod's own if the song has none.
 std::filesystem::path prepareCover(const std::filesystem::path& song, const std::filesystem::path& folder);
 

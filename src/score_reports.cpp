@@ -1,6 +1,7 @@
 #include "score_reports.hpp"
 
 #include "account.hpp"
+#include "autochart/community_levels.hpp"
 #include "autochart/errors.hpp"
 #include "main.hpp"
 
@@ -72,7 +73,7 @@ std::string ScoreReports::statusText() const {
         return "Your scores are on leaderboards";
     }
     if (isAnswered) {
-        return "Leaderboards: autochart.dev/headset";
+        return "Leaderboards: " + siteName() + "/headset";
     }
     return "";
 }

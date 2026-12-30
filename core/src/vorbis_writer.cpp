@@ -133,7 +133,7 @@ void encode(const StereoAudio& audio, const std::filesystem::path& path, const C
     stream.finish();
     output.close();
     if (!output) {
-        throw UserError("Could not write the song file. The headset's storage may be full.");
+        throw UserError("Could not write the song file. The storage may be full.");
     }
 }
 

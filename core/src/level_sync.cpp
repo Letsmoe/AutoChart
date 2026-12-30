@@ -1,8 +1,10 @@
 #include "autochart/level_sync.hpp"
 
+#include "autochart/community_levels.hpp"
 #include "autochart/import_queue.hpp"
 #include "autochart/level_archive.hpp"
 #include "autochart/level_writer.hpp"
+#include "autochart/path_text.hpp"
 #include "autochart/sha256.hpp"
 
 #include <nlohmann/json.hpp>
@@ -43,7 +45,7 @@ std::string newLevelId() {
 
 // Another one for every revision, as the game does not read a folder's level again.
 std::string accountFolderName(const ListedLevel& level) {
-    return "AutoChart account " + sanitizedFileName(level.songName, maxFolderSongNameBytes) + " " +
+    return std::string(siteFolderPrefix) + "AutoChart account " + sanitizedFileName(level.songName, maxFolderSongNameBytes) + " " +
            level.id.substr(0, idDigitsInFolderName) + " r" + std::to_string(level.revision);
 }
 
@@ -125,17 +127,17 @@ void LevelSync::run(const std::string& token, const SyncSettings& settings, Sync
 }
 
 bool LevelSync::isComplete(const LevelPart& part) const {
-    return isCompleteLevel(folders.levels / part.folder);
+    return isCompleteLevel(folders.levels / utf8Path(part.folder));
 }
 
 bool LevelSync::isChanged(const LevelPart& part) const {
-    return isComplete(part) && levelContentHash(folders.levels / part.folder) != part.hash;
+    return isComplete(part) && levelContentHash(folders.levels / utf8Path(part.folder)) != part.hash;
 }
 
 std::vector<LevelPart> LevelSync::currentParts(const SyncedLevel& level) const {
     std::vector<LevelPart> current = level.parts;
     for (LevelPart& part : current) {
-        part.hash = levelContentHash(folders.levels / part.folder);
+        part.hash = levelContentHash(folders.levels / utf8Path(part.folder));
     }
     return current;
 }
@@ -143,9 +145,9 @@ std::vector<LevelPart> LevelSync::currentParts(const SyncedLevel& level) const {
 void LevelSync::trackGeneratedLevels() {
     for (const std::string& name : importedLevelNames(folders.importJournal)) {
         const bool isTracked = std::ranges::any_of(levels, [&](const SyncedLevel& level) { return hasPart(level, name); });
-        if (!isTracked && isCompleteLevel(folders.levels / name)) {
+        if (!isTracked && isCompleteLevel(folders.levels / utf8Path(name))) {
             SyncedLevel level{.parts = {{.folder = name, .hash = ""}}};
-            readSongNames(folders.levels / name, level);
+            readSongNames(folders.levels / utf8Path(name), level);
             levels.push_back(std::move(level));
         }
     }
@@ -224,7 +226,8 @@ bool LevelSync::sendLevel(const Run& run, std::size_t index, const std::vector<L
 
 LevelUpload LevelSync::transfer(const Run& run, const SyncedLevel& level) {
     std::vector<std::filesystem::path> sources;
-    std::ranges::transform(level.parts, std::back_inserter(sources), [&](const LevelPart& part) { return folders.levels / part.folder; });
+    std::ranges::transform(level.parts, std::back_inserter(sources),
+                           [&](const LevelPart& part) { return folders.levels / utf8Path(part.folder); });
     std::filesystem::path packed = sources.front();
     if (sources.size() > 1) {
         mergeLevels(sources, folders.temporary);
@@ -283,9 +286,9 @@ bool LevelSync::isReadyToMerge(const Run& run, const SyncedLevel& level) const {
 }
 
 std::optional<MergeableLevel> LevelSync::describe(const SyncedLevel& level) const {
-    std::optional<MergeableLevel> whole = mergeableLevel(folders.levels / level.parts.front().folder);
+    std::optional<MergeableLevel> whole = mergeableLevel(folders.levels / utf8Path(level.parts.front().folder));
     for (std::size_t index = 1; whole && index < level.parts.size(); index++) {
-        std::optional<MergeableLevel> part = mergeableLevel(folders.levels / level.parts[index].folder);
+        std::optional<MergeableLevel> part = mergeableLevel(folders.levels / utf8Path(level.parts[index].folder));
         if (!part) {
             return std::nullopt;
         }
@@ -438,12 +441,12 @@ void LevelSync::downloadLevel(const Run& run, const ListedLevel& listed) {
         keepBoth(index);
     }
     const std::string folderName = accountFolderName(listed);
-    const bool isInstalled = std::filesystem::exists(folders.levels / folderName / "Info.dat");
+    const bool isInstalled = std::filesystem::exists(folders.levels / utf8Path(folderName) / "Info.dat");
     const std::vector<LevelPart>& previous = levels[index].parts;
     const bool isDeletedHere = !previous.empty() && std::ranges::none_of(previous, [&](const LevelPart& part) {
-        return std::filesystem::exists(folders.levels / part.folder / "Info.dat");
+        return std::filesystem::exists(folders.levels / utf8Path(part.folder) / "Info.dat");
     });
-    if (!isInstalled && (isDeletedHere || !install(run, listed, folders.levels / folderName))) {
+    if (!isInstalled && (isDeletedHere || !install(run, listed, folders.levels / utf8Path(folderName)))) {
         return;
     }
     adopt(index, listed, folderName);
@@ -474,16 +477,16 @@ void LevelSync::adopt(std::size_t index, const ListedLevel& listed, const std::s
     SyncedLevel& level = levels[index];
     for (const LevelPart& part : level.parts) {
         if (part.folder != folderName) {
-            std::filesystem::remove_all(folders.levels / part.folder);
+            std::filesystem::remove_all(folders.levels / utf8Path(part.folder));
         }
     }
-    level.parts = {{.folder = folderName, .hash = levelContentHash(folders.levels / folderName)}};
+    level.parts = {{.folder = folderName, .hash = levelContentHash(folders.levels / utf8Path(folderName))}};
     level.revision = listed.revision;
     level.mergedInto.clear();
     level.refusedHash.clear();
     level.songName = listed.songName;
     level.songAuthorName = listed.songAuthorName;
-    readSongNames(folders.levels / folderName, level);
+    readSongNames(folders.levels / utf8Path(folderName), level);
     save();
 }
 

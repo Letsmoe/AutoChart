@@ -37,6 +37,8 @@ int missingWords(const std::string& text, const std::string& query);
 // What a level is made with, besides its song.
 struct LevelSettings {
     Difficulty difficulty = Difficulty::Normal;
+    // The difficulty's own if none is chosen.
+    std::optional<double> instantsPerSecond;
     ExtraSwitches extras;
     // Every song's own fitting one if none is chosen.
     std::optional<Stage> stage;

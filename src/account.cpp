@@ -4,6 +4,7 @@
 #include "importer.hpp"
 #include "main.hpp"
 #include "paths.hpp"
+#include "playlist_library.hpp"
 #include "score_reports.hpp"
 
 #include "bsml/shared/BSML/MainThreadScheduler.hpp"
@@ -93,16 +94,16 @@ std::string runSync(AccountSite& site, const std::string& token, const SyncSetti
     const SyncPlaces places{
         .songs =
             {
-                .downloads = paths::songDirectory,
-                .songs = {paths::songDirectory, paths::musicDirectory},
+                .downloads = paths::accountSongDirectory,
+                .songs = paths::songFolders(),
                 .journal = paths::syncJournal,
             },
         .levels =
             {
                 .levels = levelsRoot,
-                .journals = paths::dataDirectory,
+                .journals = paths::siteDirectory,
                 .temporary = paths::syncedLevelDirectory,
-                .importJournal = paths::importJournal,
+                .importJournal = paths::uploadedImportJournal,
             },
     };
     try {
@@ -199,6 +200,7 @@ void Account::finishSignIn(const std::optional<LinkedAccount>& account, JobOutco
         saveAccount(*account);
         startSync();
         ScoreReports::instance().start();
+        PlaylistLibrary::instance().refresh();
     }
     notify();
 }
@@ -224,6 +226,7 @@ void Account::forget() {
     syncer.cancel();
     linked.reset();
     ScoreReports::instance().forget();
+    PlaylistLibrary::instance().clear();
     std::error_code failure;
     std::filesystem::remove(paths::accountFile, failure);
     std::filesystem::remove(paths::syncJournal, failure);

@@ -1,5 +1,6 @@
 #include "autochart/play_sync.hpp"
 
+#include "autochart/path_text.hpp"
 #include "autochart/play_recording.hpp"
 
 #include <algorithm>
@@ -29,7 +30,7 @@ void removeFile(const std::filesystem::path& path) {
 std::string nameAfter(const std::vector<std::filesystem::path>& files) {
     int number = 1;
     if (!files.empty()) {
-        number = static_cast<int>(std::strtol(files.back().stem().c_str(), nullptr, 10)) + 1;
+        number = static_cast<int>(std::strtol(utf8Text(files.back().stem()).c_str(), nullptr, 10)) + 1;
     }
     std::array<char, 16> name{};
     std::snprintf(name.data(), name.size(), "%08d", number);

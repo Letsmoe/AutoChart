@@ -2,6 +2,7 @@
 
 #include "attached_thread.hpp"
 #include "autochart/errors.hpp"
+#include "autochart/plain_http.hpp"
 #include "jni_calls.hpp"
 #include "main.hpp"
 
@@ -68,10 +69,17 @@ void sendBody(const Connection& connection, const std::string& body, const Cance
     callVoid(environment, stream, "close", "()V");
 }
 
-void receiveBody(Connection& connection, const BodyReceiver& receive, const CancellationToken& cancellation) {
+// streamGetter is getInputStream, or getErrorStream for the body of a refusal.
+void receiveBody(Connection& connection, const char* streamGetter, const BodyReceiver& receive, const CancellationToken& cancellation) {
     JNIEnv* environment = connection.environment;
     const std::int64_t totalBytes = std::max<std::int64_t>(callLong(environment, connection.object, "getContentLengthLong"), 0);
-    const jobject stream = callObject(environment, connection.object, "getInputStream", "()Ljava/io/InputStream;");
+    const jobject stream =
+        environment->CallObjectMethod(connection.object, methodOf(environment, connection.object, streamGetter, "()Ljava/io/InputStream;"));
+    throwPendingException(environment, streamGetter);
+    // A refusal may come without a body.
+    if (!stream) {
+        return;
+    }
     const jmethodID read = methodOf(environment, stream, "read", "([B)I");
     const jbyteArray buffer = environment->NewByteArray(partBytes);
     checkedResult(environment, buffer, "NewByteArray");
@@ -104,7 +112,10 @@ int exchange(JNIEnv* environment, const HttpRequest& request, const BodyReceiver
     cancellation.throwIfCancelled();
     const int status = callInt(environment, connection.object, "getResponseCode");
     if (status < 300) {
-        receiveBody(connection, receive, cancellation);
+        receiveBody(connection, "getInputStream", receive, cancellation);
+    }
+    if (request.keepsRefusalBody && status >= 400 && status < 500) {
+        receiveBody(connection, "getErrorStream", receive, cancellation);
     }
     return status;
 }
@@ -113,6 +124,12 @@ int exchange(JNIEnv* environment, const HttpRequest& request, const BodyReceiver
 
 int AndroidHttpClient::send(const HttpRequest& request, const BodyReceiver& receive, const CancellationToken& cancellation) {
     cancellation.throwIfCancelled();
+#ifdef AUTOCHART_LOCAL_SITE
+    // Android refuses unencrypted traffic for the game.
+    if (request.url.starts_with("http://")) {
+        return PlainHttpClient().send(request, receive, cancellation);
+    }
+#endif
     const AttachedThread thread;
     try {
         return exchange(thread.environment, request, receive, cancellation);

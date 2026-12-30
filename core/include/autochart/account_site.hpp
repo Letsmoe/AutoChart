@@ -3,6 +3,7 @@
 #include "autochart/community_levels.hpp"
 #include "autochart/errors.hpp"
 #include "autochart/http_client.hpp"
+#include "autochart/playlists.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -104,6 +105,19 @@ enum class PlayUploadResult {
     BadTicket,
 };
 
+// A difficulty of a level on the site that suits the player.
+struct SuggestedChart {
+    CommunityLevel level;
+    Difficulty difficulty = Difficulty::Easy;
+    double stars = 0;
+};
+
+struct Suggestions {
+    // What the player manages well; empty while there are too few plays.
+    std::optional<double> stars;
+    std::vector<SuggestedChart> charts;
+};
+
 // The site's API for a headset that is linked to an account. Throws UserError for every failure, and
 // GenerationCancelled.
 class AccountSite {
@@ -121,6 +135,12 @@ public:
                                                    const CancellationToken& cancellation);
     UploadResult upload(const std::string& token, const std::string& fileName, std::string content, const CancellationToken& cancellation);
     void unlink(const std::string& token, const CancellationToken& cancellation);
+
+    // The playlists sent to this headset. Empty if the site has none to offer.
+    std::optional<std::vector<Playlist>> playlists(const std::string& token, const CancellationToken& cancellation);
+
+    // Empty if the site has no suggestions or the player did not switch them on there.
+    std::optional<Suggestions> suggestions(const std::string& token, const CancellationToken& cancellation);
 
     // Empty if the site only keeps songs.
     std::optional<LevelList> levels(const std::string& token, const CancellationToken& cancellation);

@@ -122,6 +122,11 @@ def checkForPersonalPaths(package: Path, names: set[str]) -> None:
         check(found is None, f"{name} holds a path of the PC it was built on")
 
 
+def checkVersion(library: Path, version: str) -> None:
+    # The mod compares this one with the newest release.
+    check(f"\0{version}\0".encode() in library.read_bytes(), f"the library is not version {version}; run: task deps")
+
+
 def main() -> None:
     packagePath = Path(sys.argv[1])
     with tempfile.TemporaryDirectory() as temporary:
@@ -139,6 +144,7 @@ def main() -> None:
         providers |= packaged
         for library in packaged.values():
             checkLibrary(library, providers)
+        checkVersion(packaged["libautochart.so"], manifest["version"])
         entryPoints = symbols(packaged["libautochart.so"], "--defined-only")
         check({"setup", "late_load"} <= entryPoints, "modloader entry points are not exported")
 

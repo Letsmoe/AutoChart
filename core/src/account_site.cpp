@@ -1,6 +1,7 @@
 #include "autochart/account_site.hpp"
 
 #include "autochart/sha256.hpp"
+#include "level_entries.hpp"
 #include "site_requests.hpp"
 
 #include <nlohmann/json.hpp>
@@ -18,6 +19,8 @@ using Json = nlohmann::json;
 using Headers = std::vector<std::pair<std::string, std::string>>;
 
 constexpr std::size_t maxAnswerBytes = 1'000'000;
+// Up to 20 playlists of 100 levels each.
+constexpr std::size_t maxPlaylistBytes = 8'000'000;
 // The site's own levels may be larger than those it takes from headsets.
 constexpr std::size_t maxLevelDownloadBytes = 60'000'000;
 
@@ -117,6 +120,46 @@ LevelList readLevels(const Json& answer) {
     return list;
 }
 
+void addSuggestion(const Json& entry, const std::string& filesAddress, std::vector<SuggestedChart>& charts) {
+    const std::optional<CommunityLevel> level = readListedLevel(entry.at("level"), filesAddress);
+    if (!level || entry.at("characteristic") != "Standard") {
+        return;
+    }
+    const std::string name = entry.at("difficulty").get<std::string>();
+    const auto listed = std::ranges::find_if(
+        level->difficulties, [&](const CommunityDifficulty& candidate) { return difficultyName(candidate.difficulty) == name; });
+    if (listed != level->difficulties.end()) {
+        charts.push_back({*level, listed->difficulty, entry.at("stars").get<double>()});
+    }
+}
+
+Suggestions readSuggestions(const Json& content, const std::string& filesAddress) {
+    Suggestions suggestions;
+    if (content.contains("stars")) {
+        suggestions.stars = content.at("stars").get<double>();
+    }
+    for (const Json& entry : content.at("suggestions")) {
+        addSuggestion(entry, filesAddress, suggestions.charts);
+    }
+    return suggestions;
+}
+
+Playlist readPlaylist(const Json& entry, const std::string& filesAddress) {
+    Playlist playlist{
+        .id = entry.at("id").get<std::string>(),
+        .title = entry.at("title").get<std::string>(),
+        .description = entry.at("description").get<std::string>(),
+        .owner = entry.at("owner").get<std::string>(),
+        .levels = {},
+    };
+    for (const Json& listed : entry.at("levels")) {
+        if (std::optional<CommunityLevel> level = readListedLevel(listed, filesAddress)) {
+            playlist.levels.push_back(std::move(*level));
+        }
+    }
+    return playlist;
+}
+
 }
 
 HeadsetLink AccountSite::startLink(const CancellationToken& cancellation) {
@@ -189,6 +232,39 @@ UploadResult AccountSite::upload(const std::string& token, const std::string& fi
 void AccountSite::unlink(const std::string& token, const CancellationToken& cancellation) {
     const HttpRequest request = jsonRequest(address + "/api/v1/headset/unlink", Json::object(), withToken(token));
     checkAnswer(askSite(client, request, maxAnswerBytes, cancellation));
+}
+
+std::optional<Suggestions> AccountSite::suggestions(const std::string& token, const CancellationToken& cancellation) {
+    const HttpRequest request{.url = address + "/api/v1/headset/suggestions", .headers = withToken(token), .body = ""};
+    const SiteAnswer answer = askSite(client, request, maxAnswerBytes, cancellation);
+    if (answer.status == notFound) {
+        return std::nullopt;
+    }
+    checkAnswer(answer);
+    const std::string filesAddress = address + "/api/files/";
+    return readJson(answer, [&](const Json& content) -> std::optional<Suggestions> {
+        if (!content.at("enabled").get<bool>()) {
+            return std::nullopt;
+        }
+        return readSuggestions(content, filesAddress);
+    });
+}
+
+std::optional<std::vector<Playlist>> AccountSite::playlists(const std::string& token, const CancellationToken& cancellation) {
+    const HttpRequest request{.url = address + "/api/v1/headset/playlists", .headers = withToken(token), .body = ""};
+    const SiteAnswer answer = askSite(client, request, maxPlaylistBytes, cancellation);
+    if (answer.status == notFound) {
+        return std::nullopt;
+    }
+    checkAnswer(answer);
+    const std::string filesAddress = address + "/api/files/";
+    return readJson(answer, [&](const Json& list) {
+        std::vector<Playlist> playlists;
+        for (const Json& entry : list.at("playlists")) {
+            playlists.push_back(readPlaylist(entry, filesAddress));
+        }
+        return std::optional(std::move(playlists));
+    });
 }
 
 std::optional<LevelList> AccountSite::levels(const std::string& token, const CancellationToken& cancellation) {

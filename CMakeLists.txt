@@ -23,8 +23,15 @@ set(ORT_INCLUDE_DIR ${ortDir}/headers)
 include(core/cmake/autochart_core.cmake)
 include(decoration/decoration.cmake)
 
+include(core/cmake/mod_facts.cmake)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS mod.template.json)
+file(READ mod.template.json modManifest)
+string(JSON modGameVersion GET "${modManifest}" packageVersion)
+quest_requirements("${modManifest}" modRequirements)
+
 recurse_files(cpp_file_list ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp)
 add_library(${COMPILE_ID} SHARED ${cpp_file_list})
+target_compile_definitions(${COMPILE_ID} PRIVATE MOD_GAME_VERSION="${modGameVersion}" MOD_REQUIREMENTS="${modRequirements}")
 target_include_directories(${COMPILE_ID} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(${COMPILE_ID} PRIVATE
     autochart_core

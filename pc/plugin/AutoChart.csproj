@@ -1,0 +1,88 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <AssemblyName>AutoChart</AssemblyName>
+    <RootNamespace>AutoChart</RootNamespace>
+    <LangVersion>14</LangVersion>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <DebugType>portable</DebugType>
+    <PathMap>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)/../..'))=/autochart</PathMap>
+    <Version>$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/../version.txt').Trim())</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <!-- The game brings its own versions of the framework's libraries. -->
+    <NoWarn>$(NoWarn);MSB3277</NoWarn>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <ReferenceDirectory Condition="'$(ReferenceDirectory)' == ''">$(AUTOCHART_PC_TOOLCHAIN)/references</ReferenceDirectory>
+    <GameDirectory>$(ReferenceDirectory)/BeatSaber-1.47.0</GameDirectory>
+    <AssemblySearchPaths>
+      $(GameDirectory);
+      $(ReferenceDirectory)/BSIPA-4.3.8/IPA/Data/Managed;
+      $(ReferenceDirectory)/BSIPA-4.3.8/IPA/Libs;
+      $(ReferenceDirectory)/SongCore-3.17.0/Plugins;
+      $(ReferenceDirectory)/BSML-1.14.4/Plugins;
+      $(ReferenceDirectory)/SiraUtil-3.5.2/Plugins;
+      $(AssemblySearchPaths)
+    </AssemblySearchPaths>
+  </PropertyGroup>
+
+  <ItemDefinitionGroup>
+    <Reference Private="false" />
+  </ItemDefinitionGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Krafs.Publicizer" Version="2.3.2" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Lets the plugin use what the game keeps private about its stages, sabers and levels. -->
+    <Publicize Include="BeatmapCore;HMRendering;Main;SaberTrail;Zenject" IncludeCompilerGeneratedMembers="false" IncludeVirtualMembers="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="0Harmony" />
+    <Reference Include="BeatmapCore" />
+    <Reference Include="BeatSaber.ViewSystem" />
+    <Reference Include="BGLib.AppFlow" />
+    <Reference Include="BGLib.UnityExtension" />
+    <Reference Include="BSML" />
+    <Reference Include="Colors" />
+    <Reference Include="DataModels" />
+    <Reference Include="GameplayCore" />
+    <Reference Include="HMLib" />
+    <Reference Include="HMRendering" />
+    <Reference Include="HMUI" />
+    <Reference Include="IPA.Loader" />
+    <Reference Include="Main" />
+    <Reference Include="netstandard" />
+    <Reference Include="Newtonsoft.Json" />
+    <Reference Include="SaberTrail" />
+    <Reference Include="SegmentedControl" />
+    <Reference Include="SiraUtil" />
+    <Reference Include="SongCore" />
+    <Reference Include="System.Net.Http" />
+    <Reference Include="Unity.TextMeshPro" />
+    <Reference Include="UnityEngine.AudioModule" />
+    <Reference Include="UnityEngine.CoreModule" />
+    <Reference Include="UnityEngine.ImageConversionModule" />
+    <Reference Include="UnityEngine.SubsystemsModule" />
+    <Reference Include="UnityEngine.UI" />
+    <Reference Include="UnityEngine.UIModule" />
+    <Reference Include="UnityEngine.XRModule" />
+    <Reference Include="Zenject" />
+    <Reference Include="Zenject-usage" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="manifest.json" LogicalName="AutoChart.manifest.json" />
+    <EmbeddedResource Include="Menu/accessibility-tab.bsml" LogicalName="AutoChart.accessibility-tab.bsml" />
+  </ItemGroup>
+
+</Project>

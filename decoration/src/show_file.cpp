@@ -1,6 +1,7 @@
 #include "decoration/show_file.hpp"
 
 #include "autochart/errors.hpp"
+#include "autochart/path_text.hpp"
 
 #include <fstream>
 #include <iterator>
@@ -30,7 +31,7 @@ std::optional<fs::path> fileIn(const fs::path& folder, std::string_view name) {
     const std::string wanted = lowerCase(name);
     std::error_code failure;
     for (const fs::directory_entry& entry : fs::directory_iterator(folder, failure)) {
-        if (lowerCase(entry.path().filename().string()) == wanted && entry.is_regular_file(failure)) {
+        if (lowerCase(utf8Text(entry.path().filename())) == wanted && entry.is_regular_file(failure)) {
             return entry.path();
         }
     }

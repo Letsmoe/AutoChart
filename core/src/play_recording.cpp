@@ -1,5 +1,7 @@
 #include "autochart/play_recording.hpp"
 
+#include "play_format.hpp"
+
 #include <zlib.h>
 #include <nlohmann/json.hpp>
 
@@ -15,17 +17,10 @@ namespace autochart {
 namespace {
 
 using Json = nlohmann::json;
+using namespace playFormat;
 
 constexpr double mostFramesPerSecond = 60;
 constexpr double clockSlack = 0.001;
-
-constexpr std::string_view fileStart{"ACRP\x01\x00\x00\x00", 8};
-constexpr std::size_t poseColumns = 7;
-constexpr std::size_t frameColumns = 1 + 3 * poseColumns;
-constexpr std::size_t eventBytes = 28;
-constexpr double ticksPerSecond = 10'000;
-constexpr int rotationSteps = 2047;
-constexpr int linkMark = 2;
 
 template <typename Number>
 Number limited(double value) {

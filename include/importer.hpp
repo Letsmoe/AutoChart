@@ -101,6 +101,8 @@ private:
     // By level folder.
     std::map<std::filesystem::path, GenerationSummary> summaries;
     bool isPaused = false;
+    // Since the settings changed: the queue goes on by itself after the next request or the next played level.
+    bool isChoosing = false;
     bool isSkipping = false;
     bool isCoolingDown = false;
     bool storageIsLow = false;

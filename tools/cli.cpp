@@ -1,5 +1,6 @@
 // Runs the headset's generation code on a PC.
 #include "autochart/chart_seed.hpp"
+#include "autochart/density.hpp"
 #include "autochart/generation.hpp"
 #include "autochart/level_writer.hpp"
 #include "autochart/tokens.hpp"
@@ -102,6 +103,22 @@ std::optional<Stage> chosenStage(const Arguments& arguments) {
     return stage;
 }
 
+std::optional<double> chosenDensity(const Arguments& arguments) {
+    if (!arguments.options.contains("--density")) {
+        return std::nullopt;
+    }
+    return std::stod(arguments.get("--density", ""));
+}
+
+// Without a name, the one that is closest to the density.
+std::string chosenDifficulty(const Arguments& arguments) {
+    const std::optional<double> density = chosenDensity(arguments);
+    if (density) {
+        return arguments.get("--difficulty", std::string(difficultyName(nearestDifficulty(*density))));
+    }
+    return arguments.get("--difficulty", "Hard");
+}
+
 unsigned chosenSeed(const Arguments& arguments) {
     if (!arguments.options.contains("--seed")) {
         return randomSeed();
@@ -131,13 +148,15 @@ void generate(const Arguments& arguments) {
     SongDecoder decoder;
     const std::unique_ptr<ChartModel> model = loadChartModel(modelOptions(arguments));
     const CancellationToken cancellation;
+    const std::vector<Difficulty> difficulties = difficultiesNamed(chosenDifficulty(arguments));
     const GenerationResult result = generateLevel(
         {
             .songPath = arguments.get("--song", ""),
-            .charts = {.difficulties = difficultiesNamed(arguments.get("--difficulty", "Hard")),
+            .charts = {.difficulties = difficulties,
                        .extras = switchesWithout(arguments.get("--without", "")),
                        .seed = chosenSeed(arguments),
-                       .amounts = {.arcs = std::stod(arguments.get("--arcs", "0")), .chains = std::stod(arguments.get("--chains", "0"))}},
+                       .amounts = {.arcs = std::stod(arguments.get("--arcs", "0")), .chains = std::stod(arguments.get("--chains", "0"))},
+                       .densities = sameDensity(difficulties, chosenDensity(arguments))},
             .levelFolder = arguments.get("--out", "build/level"),
             .coverPath = arguments.get("--cover", "assets/cover.png"),
             .coverPixels = chosenCoverPixels(arguments),
@@ -185,8 +204,8 @@ void dump(const Arguments& arguments) {
     const SongFeatures features = computeFeatures(dumpAudio(arguments, manifest.audio.sampleRate), manifest.audio, graphs, 1, context);
     writeFloats(arguments.get("--features", "build/features.f32"), features.values);
 
-    const Difficulty difficulty = difficultyNamed(arguments.get("--difficulty", "Hard"));
-    for (const Instant& instant : chartSong(features, difficulty, manifest, graphs, context, 1).chart.instants) {
+    const DifficultySpec spec = chartSpec(manifest, difficultyNamed(chosenDifficulty(arguments)), chosenDensity(arguments));
+    for (const Instant& instant : chartSong(features, spec, manifest, graphs, context, 1).chart.instants) {
         std::cout << instant.frame << " " << noteNumber(instant.left) << " " << noteNumber(instant.right) << "\n";
     }
 }
@@ -215,7 +234,7 @@ int main(int argumentCount, char** argumentValues) {
     const auto command = commands.find(arguments.command);
     if (command == commands.end()) {
         std::cerr << "usage: autochart_cli sync [--site <address>] [--headset <folder>] [--upload yes] [--download no]\n"
-                     "usage: autochart_cli generate|dump|inspect --song <file> [--difficulty Hard] [--models dir] "
+                     "usage: autochart_cli generate|dump|inspect --song <file> [--difficulty Hard] [--density 1..11] [--models dir] "
                      "[--weights int8|float] [--threads 2] [--without \"bombs walls\"] [--arcs -1..1] [--chains -1..1] [--seed <number>] "
                      "[--stage \"Big Mirror\"] [--cover picture] [--out path]\n";
         return 2;

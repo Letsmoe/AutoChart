@@ -16,21 +16,25 @@ sources() {
     find "$@" -name '*.cpp' -print0
 }
 
+formattedSources() {
+    find core decoration include src tests tools pc/native \( -name '*.cpp' -o -name '*.hpp' -o -name '*.h' \) -print0
+}
+
 checkFormat() {
-    find core decoration include src tests tools \( -name '*.cpp' -o -name '*.hpp' \) -print0 | xargs -0 "${clangFormat[@]}" --dry-run -Werror
-    "${ruff[@]}" format --check scripts
+    formattedSources | xargs -0 "${clangFormat[@]}" --dry-run -Werror
+    "${ruff[@]}" format --check scripts pc
     "${prettier[@]}" --check .
 }
 
 fixFormat() {
-    find core decoration include src tests tools \( -name '*.cpp' -o -name '*.hpp' \) -print0 | xargs -0 "${clangFormat[@]}" -i
-    "${ruff[@]}" format scripts
+    formattedSources | xargs -0 "${clangFormat[@]}" -i
+    "${ruff[@]}" format scripts pc
     "${prettier[@]}" --write .
 }
 
 checkScripts() {
-    "${ruff[@]}" check scripts
-    "${shellcheck[@]}" --external-sources scripts/*.sh
+    "${ruff[@]}" check scripts pc
+    "${shellcheck[@]}" --external-sources scripts/*.sh pc/scripts/*.sh
     "${actionlint[@]}"
 }
 
@@ -49,7 +53,7 @@ case "${1:-} ${2:-}" in
     "format ") checkFormat ;;
     "format --fix") fixFormat ;;
     "scripts ") checkScripts ;;
-    "core ") checkCpp build/host core/src decoration/src tests tools ;;
+    "core ") checkCpp build/host core/src core/localhost decoration/src tests tools ;;
     "game ") checkCpp build/android src ;;
     *)
         echo "usage: $0 format [--fix] | scripts | core | game" >&2

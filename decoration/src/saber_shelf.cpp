@@ -1,6 +1,7 @@
 #include "decoration/saber_shelf.hpp"
 
 #include "autochart/errors.hpp"
+#include "autochart/path_text.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -54,7 +55,7 @@ std::optional<Json> readJson(const std::filesystem::path& path) {
 
 std::optional<InstalledSaber> readCredit(const std::filesystem::path& path) {
     const std::optional<Json> credit = readJson(path);
-    const std::string id = path.stem().string();
+    const std::string id = utf8Text(path.stem());
     if (!credit || !isSaberId(id)) {
         return std::nullopt;
     }
@@ -155,7 +156,7 @@ void SaberShelf::install(const InstalledSaber& saber, Bytes file) const {
         std::filesystem::rename(unfinished, saberFile(saber.id), failure);
     }
     if (!target || failure) {
-        throw UserError("The saber could not be stored. Is the headset full?");
+        throw UserError("The saber could not be stored. Is the storage full?");
     }
 }
 
