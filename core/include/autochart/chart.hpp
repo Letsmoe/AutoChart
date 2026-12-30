@@ -13,6 +13,8 @@ inline constexpr std::array<Difficulty, 5> allDifficulties{Difficulty::Easy, Dif
                                                            Difficulty::ExpertPlus};
 
 std::string_view difficultyName(Difficulty difficulty);
+// As the game writes it, such as "Expert+".
+std::string_view difficultyLabel(Difficulty difficulty);
 
 enum class Hand { Left, Right };
 

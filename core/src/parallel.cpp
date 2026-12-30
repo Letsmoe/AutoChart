@@ -1,5 +1,7 @@
 #include "autochart/parallel.hpp"
 
+#include "autochart/thread_priority.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <exception>
@@ -44,10 +46,14 @@ std::launch besideCaller() {
 
 void runInParallel(std::size_t taskCount, int workerCount, const std::function<void(std::size_t)>& task) {
     SharedWork shared{.taskCount = taskCount, .task = task};
+    const ThreadPriority priority;
     std::vector<std::thread> helpers;
     const std::size_t threadCount = std::min(taskCount, static_cast<std::size_t>(std::max(1, workerCount)));
     for (std::size_t helper = 1; helper < threadCount; helper++) {
-        helpers.emplace_back([&shared] { shared.work(); });
+        helpers.emplace_back([&shared, &priority] {
+            priority.adopt();
+            shared.work();
+        });
     }
     shared.work();
     for (std::thread& helper : helpers) {

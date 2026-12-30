@@ -3,6 +3,7 @@
 #include "autochart/errors.hpp"
 #include "autochart/level_archive.hpp"
 #include "autochart/sha256.hpp"
+#include "level_entries.hpp"
 #include "site_requests.hpp"
 
 #include <nlohmann/json.hpp>
@@ -26,6 +27,8 @@ constexpr std::size_t maxAnswerBytes = 2'000'000;
 constexpr std::size_t maxCoverBytes = 2'000'000;
 // The site publishes levels of up to 40 MB.
 constexpr std::size_t maxArchiveBytes = 45'000'000;
+// Of each list; the site sends 25.
+constexpr std::size_t maxOpponents = 50;
 
 constexpr int succeeded = 200;
 constexpr int notFound = 404;
@@ -49,14 +52,6 @@ bool isPlainId(const std::string& id) {
            std::ranges::all_of(id, [](unsigned char character) { return std::isalnum(character) || character == '-' || character == '_'; });
 }
 
-std::optional<Difficulty> difficultyNamed(const std::string& name) {
-    const auto found = std::ranges::find_if(allDifficulties, [&](Difficulty difficulty) { return difficultyName(difficulty) == name; });
-    if (found == allDifficulties.end()) {
-        return std::nullopt;
-    }
-    return *found;
-}
-
 std::vector<CommunityDifficulty> readDifficulties(const Json& list) {
     std::vector<CommunityDifficulty> difficulties;
     for (const Json& entry : list) {
@@ -74,7 +69,7 @@ std::vector<CommunityDifficulty> readDifficulties(const Json& list) {
     return difficulties;
 }
 
-CommunityLevel readLevel(const Json& entry) {
+CommunityLevel readFields(const Json& entry) {
     return CommunityLevel{
         .id = entry.at("id").get<std::string>(),
         .version = entry.at("version").get<int>(),
@@ -90,23 +85,68 @@ CommunityLevel readLevel(const Json& entry) {
         .coverUrl = entry.at("coverUrl").get<std::string>(),
         .archiveUrl = entry.at("archiveUrl").get<std::string>(),
         .archiveSha256 = entry.at("archiveSha256").get<std::string>(),
+        .isAiGenerated = entry.value("aiGenerated", false),
     };
 }
 
+Json parsed(const Content& answer) {
+    return Json::parse(reinterpret_cast<const char*>(answer.data()), reinterpret_cast<const char*>(answer.data() + answer.size()));
+}
+
 CommunityPage readPage(const Content& answer, const std::string& filesAddress) {
-    const Json page =
-        Json::parse(reinterpret_cast<const char*>(answer.data()), reinterpret_cast<const char*>(answer.data() + answer.size()));
+    const Json page = parsed(answer);
     CommunityPage result{.levels = {}, .hasMore = page.at("hasMore").get<bool>()};
     for (const Json& entry : page.at("levels")) {
-        CommunityLevel level = readLevel(entry);
-        if (!level.coverUrl.starts_with(filesAddress)) {
-            level.coverUrl.clear();
-        }
-        if (isPlainId(level.id) && !level.difficulties.empty() && level.archiveUrl.starts_with(filesAddress)) {
-            result.levels.push_back(std::move(level));
+        if (std::optional<CommunityLevel> level = readListedLevel(entry, filesAddress)) {
+            result.levels.push_back(std::move(*level));
         }
     }
     return result;
+}
+
+bool hasDifficulty(const CommunityLevel& level, Difficulty difficulty) {
+    return std::ranges::any_of(level.difficulties,
+                               [difficulty](const CommunityDifficulty& entry) { return entry.difficulty == difficulty; });
+}
+
+// Empty if nothing was sent, or nothing the mod can play.
+std::optional<SentDare> readSentDare(const Content& answer, const std::string& filesAddress) {
+    const Json sent = parsed(answer).at("sent");
+    if (sent.is_null() || sent.at("characteristic") != "Standard") {
+        return std::nullopt;
+    }
+    const std::optional<Difficulty> difficulty = difficultyNamed(sent.at("difficulty").get<std::string>());
+    std::optional<CommunityLevel> level = readListedLevel(sent.at("level"), filesAddress);
+    const std::string code = sent.at("code").get<std::string>();
+    if (!difficulty || !level || !hasDifficulty(*level, *difficulty) || !isPlainId(code)) {
+        return std::nullopt;
+    }
+    return SentDare{
+        .level = std::move(*level),
+        .difficulty = *difficulty,
+        .opponent =
+            {
+                .playId = sent.at("playId").get<std::string>(),
+                .playerName = sent.at("playerName").get<std::string>(),
+                .accuracy = sent.at("accuracy").get<double>(),
+                .linkCode = code,
+                .scoreToBeat = sent.at("score").get<int>(),
+            },
+        .sentAt = sent.at("sentAt").get<std::string>(),
+    };
+}
+
+std::string readLinkAddress(const Content& answer, const std::string& siteAddress) {
+    const std::string path = parsed(answer).at("path").get<std::string>();
+    const std::string start = "/beat/";
+    if (!path.starts_with(start) || !isPlainId(path.substr(start.size()))) {
+        throw UserError("The site's answer could not be read");
+    }
+    const std::size_t hostStart = siteAddress.find("://");
+    if (hostStart == std::string::npos) {
+        return siteAddress + path;
+    }
+    return siteAddress.substr(hostStart + 3) + path;
 }
 
 BoardPlace readPlace(const Json& entry) {
@@ -131,6 +171,67 @@ LevelBoard readBoard(const Content& answer) {
     return result;
 }
 
+std::optional<RaceOpponent> readOpponent(const Json& entry) {
+    RaceOpponent opponent{
+        .playId = entry.at("playId").get<std::string>(),
+        .playerName = entry.at("playerName").get<std::string>(),
+        .accuracy = entry.at("accuracy").get<double>(),
+    };
+    // It becomes part of an address.
+    if (!isPlainId(opponent.playId)) {
+        return std::nullopt;
+    }
+    return opponent;
+}
+
+std::vector<RaceOpponent> readOpponents(const Json& list) {
+    std::vector<RaceOpponent> opponents;
+    for (const Json& entry : list) {
+        std::optional<RaceOpponent> opponent = readOpponent(entry);
+        if (opponent && opponents.size() < maxOpponents) {
+            opponents.push_back(std::move(*opponent));
+        }
+    }
+    return opponents;
+}
+
+RaceChoices readRaceChoices(const Content& answer) {
+    const Json choices =
+        Json::parse(reinterpret_cast<const char*>(answer.data()), reinterpret_cast<const char*>(answer.data() + answer.size()));
+    RaceChoices result{.friends = readOpponents(choices.at("friends")), .others = readOpponents(choices.at("others")), .own = std::nullopt};
+    if (choices.contains("own")) {
+        result.own = readOpponent(choices.at("own"));
+    }
+    return result;
+}
+
+HttpRequest asHeadset(std::string url, const std::string& token) {
+    HttpRequest request{.url = std::move(url), .headers = {}, .body = ""};
+    if (!token.empty()) {
+        request.headers.emplace_back("Authorization", "Bearer " + token);
+    }
+    return request;
+}
+
+}
+
+std::optional<Difficulty> difficultyNamed(const std::string& name) {
+    const auto found = std::ranges::find_if(allDifficulties, [&](Difficulty difficulty) { return difficultyName(difficulty) == name; });
+    if (found == allDifficulties.end()) {
+        return std::nullopt;
+    }
+    return *found;
+}
+
+std::optional<CommunityLevel> readListedLevel(const Json& entry, const std::string& filesAddress) {
+    CommunityLevel level = readFields(entry);
+    if (!level.coverUrl.starts_with(filesAddress)) {
+        level.coverUrl.clear();
+    }
+    if (!isPlainId(level.id) || level.difficulties.empty() || !level.archiveUrl.starts_with(filesAddress)) {
+        return std::nullopt;
+    }
+    return level;
 }
 
 CommunityPage CommunitySite::search(const std::string& query, int page, const CancellationToken& cancellation) {
@@ -161,13 +262,12 @@ void CommunitySite::downloadLevel(const CommunityLevel& level, const std::filesy
 }
 
 LevelBoard CommunitySite::board(const CommunityLevel& level, Difficulty difficulty, const std::string& token,
-                                const CancellationToken& cancellation) {
-    HttpRequest request{.url = address + "/api/v1/levels/" + level.id +
-                               "/leaderboard?characteristic=Standard&difficulty=" + std::string(difficultyName(difficulty)),
-                        .headers = {},
-                        .body = ""};
-    if (!token.empty()) {
-        request.headers.emplace_back("Authorization", "Bearer " + token);
+                                const CancellationToken& cancellation, bool isAmongFriends) {
+    HttpRequest request = asHeadset(address + "/api/v1/levels/" + level.id +
+                                        "/leaderboard?characteristic=Standard&difficulty=" + std::string(difficultyName(difficulty)),
+                                    token);
+    if (isAmongFriends) {
+        request.url += "&scope=friends";
     }
     const SiteAnswer answer = askSite(client, request, maxAnswerBytes, cancellation);
     if (answer.status == notFound) {
@@ -183,8 +283,90 @@ LevelBoard CommunitySite::board(const CommunityLevel& level, Difficulty difficul
     }
 }
 
+RaceChoices CommunitySite::raceChoices(const CommunityLevel& level, Difficulty difficulty, const std::string& token,
+                                       const CancellationToken& cancellation) {
+    const HttpRequest request = asHeadset(
+        address + "/api/v1/levels/" + level.id + "/ghosts?characteristic=Standard&difficulty=" + std::string(difficultyName(difficulty)),
+        token);
+    const SiteAnswer answer = askSite(client, request, maxAnswerBytes, cancellation);
+    if (answer.status == notFound) {
+        throw UserError("This level has no leaderboard yet");
+    }
+    if (answer.status != succeeded) {
+        throwRefused(answer.status);
+    }
+    try {
+        return readRaceChoices(answer.content);
+    } catch (const Json::exception&) {
+        throw UserError("The site's answer could not be read");
+    }
+}
+
+PlayRecording CommunitySite::replay(const std::string& playId, const std::string& token, const CancellationToken& cancellation) {
+    return recordingAt("/api/v1/plays/" + playId + "/replay", token, cancellation);
+}
+
+PlayRecording CommunitySite::dareReplay(const std::string& code, const std::string& token, const CancellationToken& cancellation) {
+    return recordingAt("/api/v1/score-links/" + code + "/replay", token, cancellation);
+}
+
+std::optional<SentDare> CommunitySite::sentDare(const std::string& token, const CancellationToken& cancellation) {
+    const HttpRequest request = asHeadset(address + "/api/v1/headset/score-link", token);
+    const SiteAnswer answer = askSite(client, request, maxAnswerBytes, cancellation);
+    if (answer.status == notFound) {
+        return std::nullopt;
+    }
+    if (answer.status != succeeded) {
+        throwRefused(answer.status);
+    }
+    try {
+        return readSentDare(answer.content, address + "/api/files/");
+    } catch (const Json::exception&) {
+        throw UserError("The site's answer could not be read");
+    }
+}
+
+std::string CommunitySite::makeScoreLink(const std::string& playId, const std::string& token, const CancellationToken& cancellation) {
+    HttpRequest request = asHeadset(address + "/api/v1/headset/score-links", token);
+    request.headers.emplace_back("Content-Type", "application/json");
+    request.body = Json{{"playId", playId}}.dump();
+    const SiteAnswer answer = askSite(client, request, maxAnswerBytes, cancellation);
+    if (answer.status == notFound) {
+        throw UserError("This run cannot be shared");
+    }
+    if (answer.status != succeeded) {
+        throwRefused(answer.status);
+    }
+    try {
+        return readLinkAddress(answer.content, address);
+    } catch (const Json::exception&) {
+        throw UserError("The site's answer could not be read");
+    }
+}
+
+PlayRecording CommunitySite::recordingAt(const std::string& path, const std::string& token, const CancellationToken& cancellation) {
+    const HttpRequest request = asHeadset(address + path, token);
+    const SiteAnswer answer = askSite(client, request, maxPlayFileBytes, cancellation);
+    if (answer.status == notFound) {
+        throw ReplayGone();
+    }
+    if (answer.status != succeeded) {
+        throwRefused(answer.status);
+    }
+    std::optional<PlayRecording> recording = readPlayFile(answer.content);
+    if (!recording) {
+        throw UserError("The replay is damaged");
+    }
+    return std::move(*recording);
+}
+
 std::string communityFolderName(const CommunityLevel& level) {
-    return "Community " + level.id + " v" + std::to_string(level.version);
+    return std::string(siteFolderPrefix) + "Community " + level.id + " v" + std::to_string(level.version);
+}
+
+std::string siteName() {
+    const std::string_view address = communityAddress;
+    return std::string(address.substr(address.find("//") + 2));
 }
 
 void InstalledVersions::remember(const CommunityLevel& level) const {
@@ -239,6 +421,23 @@ std::string notesText(const CommunityDifficulty& difficulty) {
 
 std::string placeText(const BoardPlace& place) {
     return std::to_string(place.place) + ". " + place.playerName;
+}
+
+std::string dareResultText(const std::string& playerName, int scoreToBeat, int score) {
+    if (score > scoreToBeat) {
+        return "You beat " + playerName + " with " + std::to_string(score) + "!";
+    }
+    if (score == scoreToBeat) {
+        return "A tie with " + playerName + ". One more?";
+    }
+    return playerName + " is still ahead by " + std::to_string(scoreToBeat - score);
+}
+
+std::optional<std::string> dareVerdict(const std::optional<RaceOpponent>& dare, bool isRunChanged, bool isCleared, int score) {
+    if (!dare || !dare->scoreToBeat || isRunChanged || !isCleared) {
+        return std::nullopt;
+    }
+    return dareResultText(dare->playerName, *dare->scoreToBeat, score);
 }
 
 std::string accuracyText(const BoardPlace& place) {

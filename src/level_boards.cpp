@@ -11,9 +11,9 @@ LevelBoards& LevelBoards::instance() {
     return boards;
 }
 
-void LevelBoards::load(const CommunityLevel& level, Difficulty difficulty) {
+void LevelBoards::load(const CommunityLevel& level, Difficulty difficulty, bool isAmongFriends) {
     requestCount++;
-    wanted = Request{.level = level, .difficulty = difficulty, .number = requestCount};
+    wanted = Request{.level = level, .difficulty = difficulty, .isAmongFriends = isAmongFriends, .number = requestCount};
     loaded.reset();
     failedLoad.clear();
     runner.cancel();
@@ -29,7 +29,7 @@ void LevelBoards::start() {
     runner.start(
         [this, board, request = *wanted, token = Account::instance().token()](const CancellationToken& cancellation,
                                                                               const ProgressCallback&) {
-            *board = site.board(request.level, request.difficulty, token, cancellation);
+            *board = site.board(request.level, request.difficulty, token, cancellation, request.isAmongFriends);
             return std::string();
         },
         [this, board, number = wanted->number](JobOutcome outcome, const std::string& text) { finish(number, *board, outcome, text); });

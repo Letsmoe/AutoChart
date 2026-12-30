@@ -52,20 +52,22 @@ struct DifficultyPart {
 
 DifficultyPart chartDifficulty(const SongFeatures& features, Difficulty difficulty, const ChartRequest& request, LoadedModel& model,
                                GenerationContext& context) {
-    ChartedSong song = chartSong(features, difficulty, model.manifest, model.notes, context, seedFor(request, difficulty, Drawing::Notes),
-                                 request.continuation);
+    const DifficultySpec spec = chartSpec(model.manifest, difficulty, request.densityOf(difficulty));
+    ChartedSong song =
+        chartSong(features, spec, model.manifest, model.notes, context, seedFor(request, difficulty, Drawing::Notes), request.continuation);
     context.reportProgress("Writing notes", 1);
     return DifficultyPart{std::move(song.chart), std::move(song.memory), context.timings};
 }
 
 void addDifficultyExtras(DifficultyPart& part, Difficulty difficulty, const ChartRequest& request, int songFrames, LoadedModel& model,
                          const CancellationToken& cancellation) {
-    const ExtraSwitches switches = bothOn(request.extras, model.manifest.difficulties[static_cast<std::size_t>(difficulty)].extras);
+    const DifficultySpec spec = chartSpec(model.manifest, difficulty, request.densityOf(difficulty));
+    const ExtraSwitches switches = bothOn(request.extras, spec.extras);
     if (!switches.arcs && !switches.chains && !switches.bombs && !switches.walls) {
         return;
     }
     const Stopwatch stopwatch(part.timings.extrasSeconds);
-    part.chart.extras = addExtras(part.chart.instants, difficulty, part.memory, songFrames, switches, request.amounts, model.manifest,
+    part.chart.extras = addExtras(part.chart.instants, spec.difficulty, part.memory, songFrames, switches, request.amounts, model.manifest,
                                   model.extras, cancellation, seedFor(request, difficulty, Drawing::Extras));
 }
 

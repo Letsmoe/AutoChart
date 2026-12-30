@@ -34,6 +34,8 @@ jstring javaString(JNIEnv* environment, const std::string& text);
 jobject createObject(JNIEnv* environment, const char* className, const char* signature = "()V", ...);
 jobject callStatic(JNIEnv* environment, const char* className, const char* name, const char* signature, ...);
 jobject callObject(JNIEnv* environment, jobject target, const char* name, const char* signature);
+// A value of a Java enum, whose class is named with slashes.
+jobject enumValue(JNIEnv* environment, const std::string& className, const char* name);
 jint callInt(JNIEnv* environment, jobject target, const char* name);
 jlong callLong(JNIEnv* environment, jobject target, const char* name);
 void callVoid(JNIEnv* environment, jobject target, const char* name, const char* signature, ...);

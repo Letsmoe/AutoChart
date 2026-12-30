@@ -10,6 +10,7 @@
 
 #include <array>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -36,6 +37,8 @@ struct WindowSpec {
 };
 
 struct DifficultySpec {
+    // The one the model is told, which knows no others.
+    Difficulty difficulty = Difficulty::Easy;
     double instantsPerSecond = 0;
     int minSpacingFrames = 0;
     PlayabilityLimits playability;
@@ -69,6 +72,9 @@ struct Manifest {
     EventSpec lights;
     EventSpec extras;
 };
+
+// The difficulty's own, or one for the density, which may lie between and beyond those of the difficulties.
+DifficultySpec chartSpec(const Manifest& manifest, Difficulty difficulty, std::optional<double> density);
 
 Manifest readManifest(const std::filesystem::path& manifestPath);
 

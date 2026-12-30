@@ -2,6 +2,7 @@
 
 #include "attached_thread.hpp"
 #include "autochart/song_library.hpp"
+#include "bitmap_file.hpp"
 #include "jni_calls.hpp"
 #include "main.hpp"
 #include "paths.hpp"
@@ -21,7 +22,7 @@ using namespace jni;
 
 // Every cover in the song list stays in memory, so they are kept small.
 constexpr jint coverSize = 256;
-constexpr jint jpegQuality = 90;
+constexpr jint smallCoverSize = 128;
 // Enough to find a cover's colours.
 constexpr jint sampleSize = 48;
 
@@ -88,27 +89,6 @@ std::vector<Color> pixelsOf(JNIEnv* environment, jobject bitmap, jint size) {
     return colors;
 }
 
-void writeJpeg(JNIEnv* environment, jobject bitmap, const std::filesystem::path& destination) {
-    const jclass formatClass = environment->FindClass("android/graphics/Bitmap$CompressFormat");
-    throwPendingException(environment, "CompressFormat");
-    const jfieldID jpegField = environment->GetStaticFieldID(formatClass, "JPEG", "Landroid/graphics/Bitmap$CompressFormat;");
-    const jobject jpeg = checkedResult(environment, environment->GetStaticObjectField(formatClass, jpegField), "JPEG");
-
-    const jobject stream = createObject(environment, "java/io/ByteArrayOutputStream");
-    const jmethodID compress =
-        methodOf(environment, bitmap, "compress", "(Landroid/graphics/Bitmap$CompressFormat;ILjava/io/OutputStream;)Z");
-    const jboolean isCompressed = environment->CallBooleanMethod(bitmap, compress, jpeg, jpegQuality, stream);
-    throwPendingException(environment, "compress");
-    if (!isCompressed) {
-        throw JavaFailure("compress");
-    }
-    const jbyteArray bytes = static_cast<jbyteArray>(callObject(environment, stream, "toByteArray", "()[B"));
-
-    std::vector<char> content(environment->GetArrayLength(bytes));
-    environment->GetByteArrayRegion(bytes, 0, static_cast<jsize>(content.size()), reinterpret_cast<jbyte*>(content.data()));
-    std::ofstream(destination, std::ios::binary).write(content.data(), static_cast<std::streamsize>(content.size()));
-}
-
 jbyteArray readCover(JNIEnv* environment, const std::filesystem::path& song) {
     if (const auto sidecar = findSidecarCover(song)) {
         return readImageFile(environment, *sidecar);
@@ -122,9 +102,23 @@ bool writeCover(const std::filesystem::path& song, const std::filesystem::path& 
     const AttachedThread thread;
     try {
         const LocalFrame frame(thread.environment);
-        writeJpeg(thread.environment, squareBitmap(thread.environment, readCover(thread.environment, song), coverSize), destination);
+        const jobject cover = squareBitmap(thread.environment, readCover(thread.environment, song), coverSize);
+        writeBitmap(thread.environment, cover, ImageFormat::Jpeg, destination);
     } catch (const JavaFailure& failure) {
         logger.info("No cover for {}: {}", song.string(), failure.what());
+        return false;
+    }
+    return true;
+}
+
+bool writeSmallCover(const std::filesystem::path& image, const std::filesystem::path& destination) {
+    const AttachedThread thread;
+    try {
+        const LocalFrame frame(thread.environment);
+        const jobject cover = squareBitmap(thread.environment, readImageFile(thread.environment, image), smallCoverSize);
+        writeBitmap(thread.environment, cover, ImageFormat::Jpeg, destination);
+    } catch (const JavaFailure& failure) {
+        logger.info("No cover from {}: {}", image.string(), failure.what());
         return false;
     }
     return true;

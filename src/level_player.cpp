@@ -1,6 +1,8 @@
 #include "level_player.hpp"
 
+#include "accessible_run.hpp"
 #include "background_work.hpp"
+#include "level_queue.hpp"
 #include "main.hpp"
 #include "menu.hpp"
 
@@ -36,7 +38,8 @@ using LevelEndState = GlobalNamespace::LevelCompletionResultsBase_LevelEndStateT
 struct LevelStart {
     std::filesystem::path folder;
     Difficulty difficulty;
-    Message onMessage;
+    LevelListener listener;
+    std::optional<RaceOpponent> dare;
 };
 
 // Pressing Play again while a level loads must not start it twice.
@@ -85,10 +88,38 @@ std::string resultText(GlobalNamespace::LevelCompletionResults* results) {
     return "Cleared: " + std::to_string(percent) + "%, rank " + rank + ", " + std::to_string(results->missedCutsCount) + " missed";
 }
 
+std::string endText(const LevelStart& start, GlobalNamespace::LevelCompletionResults* results) {
+    const bool isCleared = results->levelEndStateType == LevelEndState::Cleared;
+    // Without the modifiers' factors, as the score of the dare.
+    if (const std::optional<std::string> verdict = dareVerdict(start.dare, isRunChanged(), isCleared, results->score.multiplied)) {
+        return *verdict;
+    }
+    const std::string text = resultText(results);
+    if (!isRunChanged() || text.empty()) {
+        return text;
+    }
+    return text + ". " + notCountedText;
+}
+
+LevelEnd levelEnd(GlobalNamespace::LevelCompletionResults* results) {
+    if (results->levelEndStateType == LevelEndState::Cleared) {
+        return LevelEnd::Cleared;
+    }
+    if (results->levelEndStateType == LevelEndState::Failed) {
+        return LevelEnd::Failed;
+    }
+    return LevelEnd::Quit;
+}
+
+// A changed run is shown, but not saved as a score.
 void finishLevel(CustomLevel* level, const LevelStart& start, GlobalNamespace::LevelCompletionResults* results) {
     resumeBackgroundWork();
-    saveResult(level, start.difficulty, results);
-    start.onMessage(resultText(results));
+    if (!isRunChanged()) {
+        saveResult(level, start.difficulty, results);
+    }
+    const PlayedLevel played{
+        .end = levelEnd(results), .seconds = results->endSongTime, .notesHit = results->goodCutsCount, .longestCombo = results->maxCombo};
+    start.listener.onEnded(played, endText(start, results));
 }
 
 void startLevel(CustomLevel* level, const LevelStart& start) {
@@ -125,44 +156,77 @@ bool startIfLoaded(const LevelStart& start) {
         return false;
     }
     // Leaving the menu panel means the player is doing something else now.
-    if (isMenuOpen()) {
-        start.onMessage("");
-        startLevel(level, start);
+    if (!isMenuOpen()) {
+        start.listener.onNotStarted("");
+        return true;
     }
+    start.listener.onStarted();
+    startLevel(level, start);
     return true;
 }
 
 // While SongCore refreshes, it already finds new levels by their folder but not by their ID. The game crashes
 // when a level starts in between.
-void whenLevelsAreLoaded(const std::function<void()>& work) {
+// Stops waiting when the level is not wanted any more, so that another one can be started.
+void whenLevelsAreLoaded(const LevelStart& start, void (*work)(const LevelStart&)) {
     if (!SongCore::API::Loading::AreSongsRefreshing()) {
-        work();
+        work(start);
         return;
     }
-    BSML::MainThreadScheduler::ScheduleUntil([] { return !SongCore::API::Loading::AreSongsRefreshing(); }, work);
+    BSML::MainThreadScheduler::ScheduleUntil(
+        [start] { return !SongCore::API::Loading::AreSongsRefreshing() || !start.listener.isStillWanted(); },
+        [start, work] { work(start); });
 }
 
 void startAfterRefresh(const LevelStart& start) {
     isStartPending = false;
+    if (!start.listener.isStillWanted()) {
+        return;
+    }
     if (!startIfLoaded(start)) {
         logger.error("SongCore did not load {}", start.folder.string());
-        start.onMessage("The game could not load this level.");
+        start.listener.onNotStarted("The game could not load this level.");
     }
 }
 
 // The last refresh may have looked at the folder before the level was there.
 void startOrRefresh(const LevelStart& start) {
-    if (startIfLoaded(start)) {
+    if (!start.listener.isStillWanted() || startIfLoaded(start)) {
         isStartPending = false;
         return;
     }
     if (!SongCore::API::Loading::RefreshSongs(false).valid()) {
         isStartPending = false;
         logger.error("SongCore's song loader is not running");
-        start.onMessage("Restart the game to play this level.");
+        start.listener.onNotStarted("Restart the game to play this level.");
         return;
     }
-    whenLevelsAreLoaded([start] { startAfterRefresh(start); });
+    whenLevelsAreLoaded(start, startAfterRefresh);
+}
+
+// A single level, asked for before a workout or playlist began, must not start during it.
+LevelListener messageListener(const Message& onMessage) {
+    return {
+        .isStillWanted = [] { return !LevelQueue::instance().run().isActive(); },
+        .onStarted = [onMessage] { onMessage(""); },
+        .onEnded = [onMessage](const PlayedLevel&, const std::string& result) { onMessage(result); },
+        .onNotStarted =
+            [onMessage](const std::string& reason) {
+                if (!reason.empty()) {
+                    onMessage(reason);
+                }
+            },
+    };
+}
+
+// False while another level is being started.
+bool requestStart(const LevelStart& start) {
+    if (isStartPending) {
+        return false;
+    }
+    isStartPending = true;
+    whenLevelsAreLoaded(start, startOrRefresh);
+    return true;
 }
 
 }
@@ -171,15 +235,16 @@ void loadNewLevels() {
     SongCore::API::Loading::RefreshSongs(false);
 }
 
-void playLevel(const std::filesystem::path& levelFolder, Difficulty difficulty, const Message& onMessage) {
-    if (isStartPending) {
-        return;
-    }
-    isStartPending = true;
-    if (SongCore::API::Loading::AreSongsRefreshing()) {
+void playLevel(const std::filesystem::path& levelFolder, Difficulty difficulty, const Message& onMessage,
+               const std::optional<RaceOpponent>& dare) {
+    if (!isStartPending && SongCore::API::Loading::AreSongsRefreshing()) {
         onMessage("Loading the level");
     }
-    whenLevelsAreLoaded([start = LevelStart{levelFolder, difficulty, onMessage}] { startOrRefresh(start); });
+    requestStart({levelFolder, difficulty, messageListener(onMessage), dare});
+}
+
+bool startLevelFor(const std::filesystem::path& levelFolder, Difficulty difficulty, const LevelListener& listener) {
+    return requestStart({levelFolder, difficulty, listener, std::nullopt});
 }
 
 bool wasPlayed(const std::filesystem::path& levelFolder, Difficulty difficulty) {

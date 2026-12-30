@@ -1,0 +1,5 @@
+; ONNX Runtime under a name of its own: Windows and other mods bring other versions as onnxruntime.dll, and a process
+; has only one library of each name.
+LIBRARY autochart-onnxruntime.dll
+EXPORTS
+    OrtGetApiBase

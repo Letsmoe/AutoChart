@@ -26,9 +26,9 @@ tasks:
       - ./scripts/fetch-model.sh
 
   build:
-    desc: Build the arm64 mod library
+    desc: "Build the arm64 mod library; site=<address> builds against another site"
     cmds:
-      - cmake -S . -B build/android -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
+      - cmake -S . -B build/android -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DAUTOCHART_SITE_ADDRESS="{{.site}}"
       - cmake --build build/android -j {{.jobs}}
 
   build:host:
@@ -71,12 +71,50 @@ tasks:
     cmds:
       - python3 -I scripts/package_model.py
 
+  update:
+    desc: "Sign update.txt, which tells installed mods about a release: task update KEY=<private key> NOTES=<one line> -- AutoChart.qmod AutoChart-PC.zip"
+    requires:
+      vars: [KEY, NOTES]
+    cmds:
+      - python3 -I scripts/make_update.py --key {{shellQuote .KEY}} --notes {{shellQuote .NOTES}} --output build/update.txt {{.CLI_ARGS}}
+
   package:
     desc: Build AutoChart.qmod and check it
     deps: [build]
     cmds:
       - python3 -I scripts/package.py
       - python3 -I scripts/verify_qmod.py AutoChart.qmod
+
+  pc:tools:
+    desc: "Fetch what the PC version is built with, and copy the game's assemblies: task pc:tools GAME=<game folder>"
+    requires:
+      vars: [GAME]
+    cmds:
+      - ./pc/scripts/fetch-tools.sh
+      - BEAT_SABER_DIR="{{.GAME}}" ./pc/scripts/copy-game-references.sh
+
+  pc:build:
+    desc: Build the PC version and pack it
+    cmds:
+      - ./pc/scripts/build-native.sh
+      - ./pc/scripts/build-plugin.sh
+      - python3 -I pc/scripts/package.py
+
+  pc:build:test:
+    desc: "Pack the PC version for a site on this computer, with data of its own; site=http://localhost:<port>"
+    deps: [pc:build]
+    cmds:
+      - AUTOCHART_SITE_ADDRESS="{{.site | default "http://localhost:4220"}}" ./pc/scripts/build-native.sh
+      - python3 -I pc/scripts/package.py --test
+
+  pc:test:
+    desc: Test the PC version without the game; the native library and the plugin run in Wine
+    deps: [pc:build:test]
+    cmds:
+      - python3 -I pc/tests/test_install.py
+      - ./pc/scripts/test-logic.sh
+      - ./pc/scripts/test-native.sh
+      - ./pc/scripts/test-plugin.sh
 
   install:
     desc: "Push the mod to a modded Quest: task install SERIAL=<serial>"

@@ -1,6 +1,8 @@
 #include "autochart/account_levels.hpp"
 
+#include "autochart/path_text.hpp"
 #include "autochart/song_library.hpp"
+#include "level_files.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -17,20 +19,7 @@ constexpr const char* journalPrefix = "levels-";
 constexpr const char* journalExtension = ".json";
 
 bool isJournal(const std::filesystem::path& file) {
-    return file.filename().string().starts_with(journalPrefix) && file.extension() == journalExtension;
-}
-
-// Null if the file is missing or holds no JSON.
-Json readJsonFile(const std::filesystem::path& file) {
-    std::ifstream content(file, std::ios::binary);
-    if (!content) {
-        return {};
-    }
-    const Json parsed = Json::parse(content, nullptr, false);
-    if (parsed.is_discarded()) {
-        return {};
-    }
-    return parsed;
+    return utf8Text(file.filename()).starts_with(journalPrefix) && file.extension() == journalExtension;
 }
 
 LevelPart levelPart(const Json& entry) {
@@ -98,18 +87,6 @@ std::vector<Difficulty> standardDifficulties(const Json& info) {
     return found;
 }
 
-// A name from Info.dat must stay inside the level's folder.
-std::filesystem::path fileIn(const std::filesystem::path& folder, const std::string& name) {
-    if (name.empty() || name != std::filesystem::path(name).filename().string()) {
-        return {};
-    }
-    std::error_code failure;
-    if (!std::filesystem::is_regular_file(folder / name, failure)) {
-        return {};
-    }
-    return folder / name;
-}
-
 AccountLevel accountLevel(const SyncedLevel& synced, const std::filesystem::path& folder) {
     AccountLevel level{.folder = folder,
                        .songName = synced.songName,
@@ -132,7 +109,7 @@ AccountLevel accountLevel(const SyncedLevel& synced, const std::filesystem::path
 void addForeignParts(const SyncedLevel& synced, const std::filesystem::path& levelsRoot, const std::set<std::string>& generatedNames,
                      std::vector<AccountLevel>& levels) {
     for (const LevelPart& part : synced.parts) {
-        const std::filesystem::path folder = levelsRoot / part.folder;
+        const std::filesystem::path folder = levelsRoot / utf8Path(part.folder);
         const bool isListed = std::ranges::find(levels, folder, &AccountLevel::folder) != levels.end();
         if (!generatedNames.contains(part.folder) && !isListed) {
             levels.push_back(accountLevel(synced, folder));
@@ -213,7 +190,7 @@ bool isLevelOfSong(const AccountLevel& level, const std::filesystem::path& song)
         return true;
     }
     // Some level makers keep the whole file name as the song's name.
-    const std::string stem = plainName(song.stem().string());
+    const std::string stem = plainName(utf8Text(song.stem()));
     return stem == name || stem == author + name;
 }
 

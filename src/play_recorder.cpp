@@ -1,15 +1,14 @@
 #include "play_recorder.hpp"
 
+#include "accessible_run.hpp"
 #include "autochart/chart.hpp"
-#include "autochart/community_levels.hpp"
 #include "autochart/play_recording.hpp"
 #include "main.hpp"
-#include "paths.hpp"
 #include "score_reports.hpp"
+#include "site_level.hpp"
 
 #include "beatsaber-hook/shared/hooking.hpp"
 #include "custom-types/shared/delegate.hpp"
-#include "songcore/shared/SongCore.hpp"
 
 #include "GlobalNamespace/AudioTimeSyncController.hpp"
 #include "GlobalNamespace/CutScoreBuffer.hpp"
@@ -90,19 +89,6 @@ PlayPose poseOf(GlobalNamespace::Saber* saber) {
     return poseOf(transform->get_position(), transform->get_rotation());
 }
 
-// Empty for levels that did not come from the site.
-std::string hashOfLevel(GlobalNamespace::GameplayCoreSceneSetupData* setup) {
-    const auto* level = SongCore::API::Loading::GetLevelByLevelID(static_cast<std::string>(setup->beatmapLevel->levelID));
-    if (!level) {
-        return "";
-    }
-    std::filesystem::path folder(static_cast<std::string>(level->get_customLevelPath()));
-    if (folder.filename().empty()) {
-        folder = folder.parent_path();
-    }
-    return InstalledVersions(paths::communityVersions).hashOf(folder.filename().string());
-}
-
 bool isNormalPlay(GlobalNamespace::GameplayCoreSceneSetupData* setup) {
     return setup->beatmapKey.characteristic == GlobalNamespace::BeatmapCharacteristic::Standard && setup->gameplayModifiers &&
            setup->gameplayModifiers->IsWithoutModifiers() && !setup->practiceSettings;
@@ -117,7 +103,11 @@ void prepareRun(GlobalNamespace::GameplayCoreSceneSetupData* setup) {
         logger.info("Not recorded: another mode, modifiers or practice");
         return;
     }
-    const std::string levelHash = hashOfLevel(setup);
+    if (isRunChanged()) {
+        logger.info("Not recorded: the level is changed for this player");
+        return;
+    }
+    const std::string levelHash = siteHashOfLevel(setup);
     if (levelHash.empty()) {
         logger.info("Not recorded: the level did not come from the site");
         return;

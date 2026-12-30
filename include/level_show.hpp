@@ -1,7 +1,7 @@
 #pragma once
 
 #include "decoration/detail_control.hpp"
-#include "decoration/tempo_map.hpp"
+#include "decoration/prepared_show.hpp"
 #include "painted_mesh.hpp"
 #include "piece_instances.hpp"
 #include "stage_dimmer.hpp"
@@ -9,30 +9,9 @@
 #include "stage_objects.hpp"
 #include "stage_reader.hpp"
 
-#include <filesystem>
 #include <memory>
 
 namespace autochart {
-
-// A show that is ready to be played.
-struct PreparedShow {
-    ShowScene scene;
-    FlashLimit limit;
-    TempoMap tempo;
-};
-
-struct ShowRequest {
-    std::filesystem::path levelFolder;
-    // As the level's Info.dat names them.
-    std::string characteristic;
-    std::string difficulty;
-    double beatsPerMinute = 120;
-    // For players who want fewer effects.
-    bool isCalm = false;
-};
-
-// Reads the show of a difficulty; null if it has none. Works on any thread. Throws UserError.
-std::unique_ptr<PreparedShow> prepareShow(const ShowRequest& request);
 
 // Shows it on the stage of the running level. Main thread only.
 class LevelShow {

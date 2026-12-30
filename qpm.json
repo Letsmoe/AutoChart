@@ -1,12 +1,12 @@
 {
   "$schema": "https://raw.githubusercontent.com/QuestPackageManager/QPM.Package/refs/heads/main/qpm.schema.json",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "sharedDir": "shared",
   "dependenciesDir": "extern",
   "info": {
     "name": "AutoChart",
     "id": "autochart",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "additionalData": {
       "overrideSoName": "libautochart.so",
       "cmake": true

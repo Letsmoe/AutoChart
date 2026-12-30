@@ -15,7 +15,8 @@ class LevelBoards {
 public:
     static LevelBoards& instance();
 
-    void load(const CommunityLevel& level, Difficulty difficulty);
+    // Among friends the board holds only the player and their friends, and needs an account.
+    void load(const CommunityLevel& level, Difficulty difficulty, bool isAmongFriends);
     // Empty until it is loaded.
     const std::optional<LevelBoard>& board() const {
         return loaded;
@@ -35,6 +36,7 @@ private:
     struct Request {
         CommunityLevel level;
         Difficulty difficulty = Difficulty::Expert;
+        bool isAmongFriends = false;
         int number = 0;
     };
 

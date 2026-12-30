@@ -176,15 +176,26 @@ void CommunityLibrary::addLevels(const CommunityPage& page) {
                          [this](const CommunityLevel& level) { return std::ranges::none_of(found, sameLevel(level)); });
 }
 
-// Does nothing while a batch is loaded; its end calls this again.
-void CommunityLibrary::loadCovers() {
-    Levels batch;
-    for (const CommunityLevel& level : found) {
+void CommunityLibrary::showCovers(Levels levels) {
+    coveredLevels = std::move(levels);
+    loadCovers();
+}
+
+void CommunityLibrary::addMissingCovers(const Levels& levels, Levels& batch) const {
+    for (const CommunityLevel& level : levels) {
         const bool isMissing = !level.coverUrl.empty() && !triedCovers.contains(coverFile(level));
-        if (isMissing && batch.size() < coversPerBatch) {
+        const bool isInBatch = std::ranges::any_of(batch, sameLevel(level));
+        if (isMissing && !isInBatch && batch.size() < coversPerBatch) {
             batch.push_back(level);
         }
     }
+}
+
+// Does nothing while a batch is loaded; its end calls this again.
+void CommunityLibrary::loadCovers() {
+    Levels batch;
+    addMissingCovers(coveredLevels, batch);
+    addMissingCovers(found, batch);
     if (isPaused || batch.empty()) {
         return;
     }
@@ -278,6 +289,9 @@ void CommunityLibrary::finishDownload(const CommunityLevel& level, JobOutcome ou
         Importer::instance().loadAddedLevel();
     }
     continueDownloads();
+    if (onDownloadEnded) {
+        onDownloadEnded(outcome);
+    }
     notify();
 }
 

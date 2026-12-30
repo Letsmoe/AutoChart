@@ -55,6 +55,8 @@ fetch https://downloads.xiph.org/releases/vorbis/libvorbis-1.3.7.tar.xz \
     b33cc4934322bcbf6efcbacf49e3ca01aadbea4114ec9589d1b1e9d20f72954b xiph/libvorbis-1.3.7.tar.xz
 fetch https://github.com/nlohmann/json/releases/download/v3.12.0/json.hpp \
     "$(cat "$projectRoot/scripts/json.hpp.sha256")" json/json.hpp
+fetch https://github.com/LoupVaillant/Monocypher/releases/download/4.0.2/monocypher-4.0.2.tar.gz \
+    38d07179738c0c90677dba3ceb7a7b8496bcfea758ba1a53e803fed30ae0879c monocypher/monocypher-4.0.2.tar.gz
 
 if [ ! -x "$projectRoot/.tools/qpm/qpm" ]; then
     mkdir -p "$projectRoot/.tools/qpm"
@@ -65,6 +67,7 @@ unpack ort-android/ort.aar "$thirdPartyDirectory/ort-android" 'headers/*' 'jni/a
 unpack ort-linux/onnxruntime-linux-x64-1.32.0.tgz "$thirdPartyDirectory/ort-linux" --strip-components=1
 unpack xiph/libogg-1.3.6.tar.xz "$thirdPartyDirectory/libogg" --strip-components=1
 unpack xiph/libvorbis-1.3.7.tar.xz "$thirdPartyDirectory/libvorbis" --strip-components=1
+unpack monocypher/monocypher-4.0.2.tar.gz "$thirdPartyDirectory/monocypher" --strip-components=1
 mkdir -p "$thirdPartyDirectory/json/nlohmann"
 cp "$downloadDirectory/json/json.hpp" "$thirdPartyDirectory/json/nlohmann/json.hpp"
 # Schemas the level writer's output is validated against.

@@ -17,12 +17,12 @@ body:
     id: versions
     attributes:
       label: Versions
-      placeholder: AutoChart 0.1.0, Beat Saber 1.45.3_30054, Quest 3
+      placeholder: AutoChart 0.2.0, Beat Saber 1.45.3_30054, Quest 3 or PC
     validations:
       required: true
   - type: textarea
     id: log
     attributes:
       label: Log
-      description: The file /sdcard/ModData/com.beatgames.beatsaber/logs2/AutoChart.log on the headset. It names your songs; remove what you do not want to show.
+      description: The file /sdcard/ModData/com.beatgames.beatsaber/logs2/AutoChart.log on the headset, or Logs/_latest.log in the game's folder on PC. It names your songs; remove what you do not want to show.
       render: text

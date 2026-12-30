@@ -9,6 +9,7 @@
 #include "UnityEngine/CameraClearFlags.hpp"
 #include "UnityEngine/Color.hpp"
 #include "UnityEngine/HideFlags.hpp"
+#include "UnityEngine/Quaternion.hpp"
 #include "UnityEngine/Rect.hpp"
 #include "UnityEngine/RenderTexture.hpp"
 #include "UnityEngine/Texture2D.hpp"

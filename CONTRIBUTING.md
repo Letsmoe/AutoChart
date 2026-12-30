@@ -28,7 +28,7 @@ The generator also runs on the PC, which is the quickest way to try a change:
 build/host/autochart_cli generate --song "Artist - Title.mp3" --difficulty Hard --stage "Big Mirror" --out build/level
 ```
 
-Without `--stage` the song picks it; `--cover <picture>` replaces the song's own cover.
+`--density 6.5` asks for that many moments with notes per second instead of the difficulty's own. Without `--stage` the song picks it; `--cover <picture>` replaces the song's own cover.
 
 | Path               | Content                                                                                                                         |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------- |

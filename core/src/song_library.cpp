@@ -1,11 +1,13 @@
 #include "autochart/song_library.hpp"
 
 #include "autochart/level_writer.hpp"
+#include "autochart/path_text.hpp"
 
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
 #include <cstdio>
+#include <format>
 #include <iterator>
 #include <set>
 #include <sstream>
@@ -20,11 +22,11 @@ std::string lowerCase(std::string text) {
 
 bool isSongFile(const std::filesystem::path& path) {
     static const std::set<std::string> extensions{".mp3", ".ogg", ".egg", ".wav", ".m4a", ".aac", ".flac", ".opus", ".mp4"};
-    return extensions.contains(lowerCase(path.extension().string()));
+    return extensions.contains(lowerCase(utf8Text(path.extension())));
 }
 
 bool isHidden(const std::filesystem::path& path) {
-    return path.filename().string().starts_with(".");
+    return utf8Text(path.filename()).starts_with(".");
 }
 
 void collectSongs(const std::filesystem::path& folder, std::vector<std::filesystem::path>& found) {
@@ -53,7 +55,7 @@ std::string shortHash(const std::string& text) {
 }
 
 SongTitle songTitle(const std::filesystem::path& song) {
-    return splitSongName(song.stem().string());
+    return splitSongName(utf8Text(song.stem()));
 }
 
 SongTitle splitSongName(const std::string& name) {
@@ -87,7 +89,7 @@ std::optional<std::filesystem::path> findSidecarCover(const std::filesystem::pat
 }
 
 bool matchesSearch(const std::filesystem::path& song, const std::string& query) {
-    return missingWords(song.stem().string(), query) == 0;
+    return missingWords(utf8Text(song.stem()), query) == 0;
 }
 
 int missingWords(const std::string& text, const std::string& query) {
@@ -98,7 +100,7 @@ int missingWords(const std::string& text, const std::string& query) {
 }
 
 std::string levelFolderName(const std::filesystem::path& song, const LevelSettings& settings) {
-    const std::string name = song.stem().string();
+    const std::string name = utf8Text(song.stem());
     const std::string cleaned = sanitizedFileName(name);
     std::string folderName = "AutoChart " + cleaned;
     // Different songs may look the same once their names are cleaned and cut.
@@ -106,6 +108,9 @@ std::string levelFolderName(const std::filesystem::path& song, const LevelSettin
         folderName += " " + shortHash(name);
     }
     folderName += " " + std::string(difficultyName(settings.difficulty));
+    if (settings.instantsPerSecond) {
+        folderName += std::format(" {:.1f}", *settings.instantsPerSecond);
+    }
     const std::string without = switchedOff(settings.extras);
     if (!without.empty()) {
         folderName += " without " + without;

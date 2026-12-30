@@ -69,7 +69,7 @@ TEST(levelsWithOtherSettingsShareTheirSeed) {
     const std::filesystem::path levels = "build/test-work/seeds";
     std::filesystem::remove_all(levels);
     const std::string song = "x/Artist - Title.mp3";
-    CHECK(seedLike(levels, song, Difficulty::Hard) != seedLike(levels, song, Difficulty::Hard));
+    CHECK(seedLike(levels, song, {.difficulty = Difficulty::Hard}) != seedLike(levels, song, {.difficulty = Difficulty::Hard}));
 
     writeSeed(levels / "AutoChart Artist - Title Hard", R"({"_customData": {"_autoChartSeed": 5}})", 60);
     writeSeed(levels / "AutoChart Artist - Title Hard on Origins", R"({"_customData": {"_autoChartSeed": 6}})", 30);
@@ -77,10 +77,10 @@ TEST(levelsWithOtherSettingsShareTheirSeed) {
     writeSeed(levels / "AutoChart Artist - Title Hard (2)", "damaged", 5);
     writeSeed(levels / "AutoChart Artist - Title Hard Rock Hard", R"({"_customData": {"_autoChartSeed": 7}})", 0);
     writeSeed(levels / "AutoChart Artist - Title Expert", R"({"_customData": {"_autoChartSeed": 8}})", 0);
-    CHECK(seedLike(levels, song, Difficulty::Hard) == 6);
-    CHECK(seedLike(levels, song, Difficulty::Expert) == 8);
+    CHECK(seedLike(levels, song, {.difficulty = Difficulty::Hard}) == 6);
+    CHECK(seedLike(levels, song, {.difficulty = Difficulty::Expert}) == 8);
     std::filesystem::remove_all(levels / "AutoChart Artist - Title Hard on Origins");
-    CHECK(seedLike(levels, song, Difficulty::Hard) == 5);
+    CHECK(seedLike(levels, song, {.difficulty = Difficulty::Hard}) == 5);
 }
 
 TEST(levelFolderNamesTellSongsApart) {
@@ -94,6 +94,21 @@ TEST(levelFolderNamesTellSongsApart) {
     CHECK(levelFolderName("x/Artist - Title.mp3", withoutLights) == "AutoChart Artist - Title Hard without lights");
     CHECK(levelFolderName("What?.mp3", hard) != levelFolderName("What.mp3", hard));
     CHECK(levelFolderName(std::string(80, 'a') + "1.mp3", hard) != levelFolderName(std::string(80, 'a') + "2.mp3", hard));
+}
+
+TEST(aDensityHasLevelsAndSeedsOfItsOwn) {
+    const LevelSettings hard{.difficulty = Difficulty::Hard};
+    const LevelSettings denser{.difficulty = Difficulty::Hard, .instantsPerSecond = 2.5};
+    const LevelSettings withoutBombs{.difficulty = Difficulty::Hard, .instantsPerSecond = 2.5, .extras = {.bombs = false}};
+    CHECK(levelFolderName("x/Artist - Title.mp3", denser) == "AutoChart Artist - Title Hard 2.5");
+    CHECK(levelFolderName("x/Artist - Title.mp3", withoutBombs) == "AutoChart Artist - Title Hard 2.5 without bombs");
+
+    startEmpty();
+    ImportQueue queue = queueOf({"a.mp3"});
+    queue.setSettings(hard);
+    finishImport(queue, "a.mp3");
+    queue.setSettings(denser);
+    CHECK(queue.entries()[0].state == ImportState::Waiting);
 }
 
 TEST(searchFindsWordsInAnyOrderAndCase) {
@@ -139,6 +154,22 @@ TEST(songsAreImportedInOrderAndRequestedOnesFirst) {
     CHECK(!queue.next());
     queue.setSongs({"a.mp3", "b.mp3", "c.mp3"});
     CHECK(queue.entries()[1].state == ImportState::Failed && queue.entries()[1].failure == "broken");
+}
+
+TEST(aRequestIsForOneLevelOnly) {
+    startEmpty();
+    ImportQueue queue = queueOf({"a.mp3"});
+    queue.request("a.mp3");
+    queue.started("a.mp3");
+    queue.interrupted("a.mp3");
+    CHECK(queue.isRequested("a.mp3"));
+    finishImport(queue, "a.mp3");
+    queue.setSettings({.difficulty = Difficulty::Easy});
+    CHECK(*queue.next() == "a.mp3" && !queue.isRequested("a.mp3"));
+    queue.request("a.mp3");
+    queue.started("a.mp3");
+    queue.failed("a.mp3", "broken");
+    CHECK(!queue.isRequested("a.mp3"));
 }
 
 TEST(deletedLevelsStayDeletedUntilRequested) {

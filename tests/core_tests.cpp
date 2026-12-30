@@ -1,12 +1,14 @@
 #include "testing.hpp"
 
 #include "autochart/audio.hpp"
+#include "autochart/density.hpp"
 #include "autochart/level_writer.hpp"
 #include "autochart/onset_selection.hpp"
 #include "autochart/playability.hpp"
 #include "autochart/resampler.hpp"
 #include "autochart/tempo.hpp"
 #include "autochart/tokens.hpp"
+#include "autochart/weighted_draw.hpp"
 #include "model/manifest.hpp"
 #include "model/note_sampler.hpp"
 #include "model/song_features.hpp"
@@ -55,6 +57,19 @@ std::vector<float> scoresFavouring(Hand hand, const Note& note) {
     return scores;
 }
 
+}
+
+TEST(drawsAreTheSameOnEveryPlatform) {
+    std::mt19937 random(7);
+    std::vector<std::size_t> drawn;
+    for (int draw = 0; draw < 12; draw++) {
+        drawn.push_back(weightedDraw({1, 2, 3, 4, 5, 6, 7, 8}, random));
+    }
+    CHECK((drawn == std::vector<std::size_t>{3, 4, 7, 5, 4, 3, 2, 5, 0, 5, 7, 4}));
+
+    std::mt19937 withSingleWeight(7);
+    CHECK(weightedDraw({3}, withSingleWeight) == 0);
+    CHECK(weightedDraw({1, 2, 3, 4, 5, 6, 7, 8}, withSingleWeight) == 4);
 }
 
 TEST(theStrongestPeaksComeInTimeOrder) {
@@ -121,6 +136,44 @@ TEST(rawPcmOfEveryWidthBecomesTheSameSamples) {
     }
     StereoAudio audio;
     CHECK(!appendPcm(audio, {}, static_cast<PcmEncoding>(99), 2));
+}
+
+TEST(densitiesFindTheirDifficulty) {
+    const Manifest manifest = readManifest("models/beat-saber/manifest.json");
+    for (Difficulty difficulty : allDifficulties) {
+        const DifficultySpec& own = manifest.difficulties[static_cast<std::size_t>(difficulty)];
+        const DifficultySpec same = chartSpec(manifest, difficulty, usualDensity(difficulty));
+        CHECK(usualDensity(difficulty) == own.instantsPerSecond && nearestDifficulty(own.instantsPerSecond) == difficulty);
+        CHECK(same.difficulty == difficulty && same.minSpacingFrames == own.minSpacingFrames);
+        CHECK(same.playability.maxCutsPerSecond == own.playability.maxCutsPerSecond);
+        CHECK(noteJumpSpeedAt(usualDensity(difficulty)) == noteJumpSpeed(difficulty));
+        CHECK(difficultyAtStep(nearestStep(usualDensity(difficulty), 0.5), 0.5) == difficulty);
+    }
+    CHECK(!difficultyAtStep(2.5, 0.5) && !difficultyAtStep(4.5, 0.5) && !difficultyAtStep(1, 0.5));
+    CHECK(nearestDifficulty(maxDensity) == Difficulty::ExpertPlus && densityText(4.5) == "4.5/s");
+}
+
+TEST(everyStepOfDensityHasSettings) {
+    for (double density = minDensity; density <= maxDensity; density += densityStep) {
+        const LevelSettings settings = settingsAtStep({.stage = Stage::Origins}, density);
+        CHECK(densityStepOf(settings) == density && settings.stage == Stage::Origins);
+    }
+    CHECK(settingsAtStep({.instantsPerSecond = 9}, 3) == LevelSettings{.difficulty = Difficulty::Hard});
+    CHECK(settingsAtStep({}, 8).difficulty == Difficulty::ExpertPlus && settingsAtStep({}, 8).instantsPerSecond == 8);
+}
+
+TEST(denserChartsGetLooserLimits) {
+    const Manifest manifest = readManifest("models/beat-saber/manifest.json");
+    DifficultySpec previous = chartSpec(manifest, Difficulty::Easy, minDensity);
+    for (double density = minDensity; density <= maxDensity; density += 0.5) {
+        const DifficultySpec spec = chartSpec(manifest, Difficulty::Easy, density);
+        CHECK(spec.instantsPerSecond == density && spec.difficulty == nearestDifficulty(density));
+        CHECK(spec.minSpacingFrames <= previous.minSpacingFrames && spec.minSpacingFrames >= manifest.onsetPeaks.minGapFrames);
+        CHECK(spec.playability.minSecondsBetweenCuts <= previous.playability.minSecondsBetweenCuts);
+        CHECK(spec.playability.maxCutsPerSecond >= previous.playability.maxCutsPerSecond);
+        previous = spec;
+    }
+    CHECK(chartSpec(manifest, Difficulty::Easy, 50).instantsPerSecond == maxDensity);
 }
 
 TEST(noteIndexMatchesTheDesign) {

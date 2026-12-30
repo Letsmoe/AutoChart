@@ -1,6 +1,7 @@
 #include "autochart/song_sync.hpp"
 
 #include "autochart/level_writer.hpp"
+#include "autochart/path_text.hpp"
 #include "autochart/sha256.hpp"
 #include "autochart/song_library.hpp"
 
@@ -19,7 +20,7 @@ std::string songEntry(const std::string& hash) {
 
 // Saves reading a file again. A changed file nearly always has another size.
 std::string fileEntry(const std::filesystem::path& file, std::uintmax_t bytes) {
-    return "file " + std::to_string(bytes) + " " + file.string();
+    return "file " + std::to_string(bytes) + " " + utf8Text(file);
 }
 
 std::string readFile(const std::filesystem::path& path) {
@@ -43,9 +44,9 @@ std::uintmax_t sizeOf(const std::filesystem::path& file) {
 
 std::filesystem::path freePath(const std::filesystem::path& folder, const AccountSong& song) {
     const std::string name = sanitizedFileName(song.name, maxSongNameBytes);
-    std::filesystem::path path = folder / (name + song.extension);
+    std::filesystem::path path = folder / utf8Path(name + song.extension);
     for (int number = 2; std::filesystem::exists(path); number++) {
-        path = folder / (name + " (" + std::to_string(number) + ")" + song.extension);
+        path = folder / utf8Path(name + " (" + std::to_string(number) + ")" + song.extension);
     }
     return path;
 }
@@ -189,8 +190,8 @@ bool SongSync::uploadSong(const std::string& token, const std::filesystem::path&
         record(entry);
         return true;
     }
-    reportStep("Saving " + file.stem().string());
-    const UploadResult upload = site.upload(token, file.filename().string(), std::move(content), cancellation);
+    reportStep("Saving " + utf8Text(file.stem()));
+    const UploadResult upload = site.upload(token, utf8Text(file.filename()), std::move(content), cancellation);
     if (upload == UploadResult::AccountIsFull) {
         return false;
     }

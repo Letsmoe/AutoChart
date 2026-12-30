@@ -16,6 +16,7 @@
 #include "TMPro/TextOverflowModes.hpp"
 #include "UnityEngine/HideFlags.hpp"
 #include "UnityEngine/Texture2D.hpp"
+#include "UnityEngine/UI/LayoutElement.hpp"
 
 #include <algorithm>
 #include <map>
@@ -24,6 +25,9 @@ namespace autochart {
 namespace {
 
 constexpr UnityEngine::Color trackColor{1, 1, 1, 0.12f};
+
+// Of the game's font, in font sizes, with some room.
+constexpr float lineHeight = 1.6f;
 
 struct SegmentsTag : BSML::TextSegmentedControlTag {
     using BSML::TextSegmentedControlTag::CreateObject;
@@ -59,11 +63,21 @@ void place(UnityEngine::RectTransform* element, const Box& box) {
 
 void place(UnityEngine::UI::Button* button, const Box& box) {
     place(button->get_transform().cast<UnityEngine::RectTransform>(), box);
+    // Otherwise the button goes back to the size that it was made with.
+    UnityW<UnityEngine::UI::LayoutElement> layout = button->GetComponent<UnityEngine::UI::LayoutElement*>();
+    if (layout) {
+        layout->set_preferredWidth(box.width);
+        layout->set_preferredHeight(box.height);
+    }
 }
 
 HMUI::CurvedTextMeshPro* addText(UnityEngine::Transform* root, float fontSize, const Box& box, UnityEngine::Color color) {
     auto* label = BSML::Lite::CreateText(root, "", TMPro::FontStyles::Normal, fontSize);
-    place(label->get_rectTransform(), box);
+    // With an ellipsis, a line that is higher than its box is not drawn at all.
+    const float height = std::max(box.height, fontSize * lineHeight);
+    place(label->get_rectTransform(), {box.x, box.y, box.width, height});
+    // Texts may reach over buttons.
+    label->set_raycastTarget(false);
     label->set_color(color);
     label->set_alignment(TMPro::TextAlignmentOptions::Center);
     label->set_overflowMode(TMPro::TextOverflowModes::Ellipsis);
@@ -77,12 +91,13 @@ HMUI::ImageView* addImage(UnityEngine::Transform* root, UnityEngine::Sprite* spr
     return image;
 }
 
-void addClickableText(UnityEngine::Transform* root, const std::string& text, float fontSize, const Box& box,
-                      const std::function<void()>& onClick) {
+BSML::ClickableText* addClickableText(UnityEngine::Transform* root, const std::string& text, float fontSize, const Box& box,
+                                      const std::function<void()>& onClick) {
     auto* label = BSML::Lite::CreateClickableText(root, text, TMPro::FontStyles::Normal, fontSize, onClick);
     place(label->get_rectTransform(), box);
     label->set_alignment(TMPro::TextAlignmentOptions::Center);
     label->set_overflowMode(TMPro::TextOverflowModes::Overflow);
+    return label;
 }
 
 UnityEngine::UI::Button* addMainButton(UnityEngine::Transform* root, const std::string& text, const std::function<void()>& onClick) {
@@ -94,8 +109,11 @@ UnityEngine::UI::Button* addMainButton(UnityEngine::Transform* root, const std::
     return button;
 }
 
-void addSmallButton(UnityEngine::Transform* root, const std::string& text, const Box& box, const std::function<void()>& onClick) {
-    place(BSML::Lite::CreateUIButton(root, text, {box.x, box.y}, {box.width, box.height}, onClick), box);
+UnityEngine::UI::Button* addSmallButton(UnityEngine::Transform* root, const std::string& text, const Box& box,
+                                        const std::function<void()>& onClick) {
+    auto* button = BSML::Lite::CreateUIButton(root, text, {box.x, box.y}, {box.width, box.height}, onClick);
+    place(button, box);
+    return button;
 }
 
 UnityEngine::GameObject* addPart(UnityEngine::Transform* root, const char* name) {
@@ -105,11 +123,45 @@ UnityEngine::GameObject* addPart(UnityEngine::Transform* root, const char* name)
     return part;
 }
 
-void addBackground(UnityEngine::Transform* root, const Box& box) {
+HMUI::ImageView* addBackground(UnityEngine::Transform* root, const Box& box) {
     auto background = UnityEngine::GameObject::New_ctor("AutoChartBackground");
     background->get_transform()->SetParent(root, false);
     place(background->AddComponent<UnityEngine::RectTransform*>(), box);
-    background->AddComponent<BSML::Backgroundable*>()->ApplyBackground("round-rect-panel");
+    auto* shape = background->AddComponent<BSML::Backgroundable*>();
+    shape->ApplyBackground("round-rect-panel");
+    return shape->background;
+}
+
+HMUI::ImageView* addTile(UnityEngine::Transform* root, const Box& box, UnityEngine::Color color) {
+    HMUI::ImageView* tile = addBackground(root, box);
+    tile->set_raycastTarget(false);
+    tile->set_gradient(false);
+    tile->set_color(color);
+    return tile;
+}
+
+void ChoiceTile::setChosen(bool isChosen) {
+    if (isChosen) {
+        tile->set_color(chosenTileColor);
+        text->set_defaultColor(activeColor);
+        return;
+    }
+    tile->set_color(tileColor);
+    text->set_defaultColor(mutedColor);
+}
+
+void ChoiceTile::setShown(bool isShown) {
+    tile->get_gameObject()->SetActive(isShown);
+    text->get_gameObject()->SetActive(isShown);
+}
+
+ChoiceTile addChoiceTile(UnityEngine::Transform* root, const std::string& text, float fontSize, const Box& box,
+                         const std::function<void()>& onClick) {
+    ChoiceTile choice;
+    choice.tile = addTile(root, box, tileColor);
+    choice.text = addClickableText(root, text, fontSize, box, onClick);
+    choice.text->set_highlightColor(cyanColor);
+    return choice;
 }
 
 void setSegments(HMUI::TextSegmentedControl* control, const std::vector<std::string_view>& names, int selected) {
@@ -131,6 +183,24 @@ HMUI::TextSegmentedControl* addSegments(UnityEngine::Transform* root, const std:
         std::function<void(UnityW<HMUI::SegmentedControl>, int)>(
             [onSelected](UnityW<HMUI::SegmentedControl>, int index) { onSelected(index); })));
     return control;
+}
+
+BSML::DropdownListSetting* addSelect(UnityEngine::Transform* root, const std::string& label, std::vector<std::string_view> names,
+                                     int selected, const Box& box, const std::function<void(int)>& onSelected) {
+    auto* select = BSML::Lite::CreateDropdown(root, label, names.at(selected), names, [names, onSelected](StringW chosen) {
+        const auto name = std::ranges::find(names, static_cast<std::string>(chosen));
+        if (name != names.end()) {
+            onSelected(static_cast<int>(name - names.begin()));
+        }
+    });
+    place(select->get_transform()->get_parent().cast<UnityEngine::RectTransform>(), box);
+    return select;
+}
+
+void setSelect(BSML::DropdownListSetting* select, int selected) {
+    select->index = selected;
+    select->dropdown->SelectCellWithIdx(selected);
+    select->UpdateState();
 }
 
 void ProgressBar::show(float fraction) {

@@ -1,8 +1,10 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -69,5 +71,10 @@ std::string waitingPlay(const PlayRecording& recording);
 
 // The file for the site. Empty if the waiting play is damaged.
 std::optional<std::string> playFile(const std::string& waiting, const std::string& ticket);
+
+inline constexpr std::size_t maxPlayFileBytes = 3'000'000;
+
+// Reads a file of the site, which holds what somebody else sent. Empty if it is damaged or too large.
+std::optional<PlayRecording> readPlayFile(std::span<const std::byte> file);
 
 }

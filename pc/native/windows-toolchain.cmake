@@ -1,0 +1,13 @@
+# Builds for Windows with llvm-mingw. Needs AUTOCHART_PC_TOOLCHAIN, see pc/scripts/fetch-tools.sh.
+set(CMAKE_SYSTEM_NAME Windows)
+set(CMAKE_SYSTEM_PROCESSOR x86_64)
+list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES AUTOCHART_PC_TOOLCHAIN)
+
+set(mingwPrefix ${AUTOCHART_PC_TOOLCHAIN}/llvm-mingw/bin/x86_64-w64-mingw32)
+set(CMAKE_C_COMPILER ${mingwPrefix}-clang)
+set(CMAKE_CXX_COMPILER ${mingwPrefix}-clang++)
+set(CMAKE_RC_COMPILER ${mingwPrefix}-windres)
+set(CMAKE_FIND_ROOT_PATH ${AUTOCHART_PC_TOOLCHAIN}/llvm-mingw/x86_64-w64-mingw32)
+set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
+set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
+set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)

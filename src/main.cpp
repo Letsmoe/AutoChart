@@ -1,6 +1,9 @@
 #include "main.hpp"
 
+#include "accessibility_controls.hpp"
+#include "accessible_run.hpp"
 #include "background_work.hpp"
+#include "ghost_stage.hpp"
 #include "importer.hpp"
 #include "level_decoration.hpp"
 #include "menu.hpp"
@@ -51,6 +54,7 @@ static void createDataDirectories() {
         logger.error("Cannot create {}: {}", autochart::paths::songDirectory.string(), failure.message());
         return;
     }
+    std::filesystem::create_directories(autochart::paths::accountSongDirectory, failure);
     // Keeps the headset's media apps from indexing the mod's files.
     std::ofstream(autochart::paths::dataDirectory / ".nomedia");
 }
@@ -71,5 +75,8 @@ extern "C" __attribute__((visibility("default"))) void late_load() noexcept {
     INSTALL_HOOK(logger, showLevelSelectionHook);
     autochart::installDecoration();
     autochart::installPlayRecorder();
+    autochart::installAccessibleRuns();
+    autochart::registerAccessibilityTab();
+    autochart::installGhostStage();
     logger.info("AutoChart loaded; songs are read from {}", autochart::paths::songDirectory.string());
 }

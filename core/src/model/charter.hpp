@@ -22,7 +22,7 @@ struct ChartedSong {
 // Charts a whole song window by window: the encoder's onset peaks fix when notes come, and the decoder,
 // prompted with the previous window's notes, chooses each hand's note. Of a continuation it only writes the span; the
 // chart also holds the given notes.
-ChartedSong chartSong(const SongFeatures& features, Difficulty difficulty, const Manifest& manifest, OnnxGraphs& graphs,
+ChartedSong chartSong(const SongFeatures& features, const DifficultySpec& spec, const Manifest& manifest, OnnxGraphs& graphs,
                       GenerationContext& context, unsigned seed, const std::optional<Continuation>& continuation = std::nullopt);
 
 }

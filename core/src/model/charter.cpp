@@ -11,7 +11,7 @@
 namespace autochart {
 namespace {
 
-// Examples may ask for this much fewer or more notes than the difficulty has.
+// Examples may ask for this much fewer or more notes than the chart has.
 constexpr double sparsestShare = 0.5;
 constexpr double densestShare = 1.5;
 
@@ -35,12 +35,11 @@ Continuation wholeSong(int frameCount) {
 
 class SongCharter {
 public:
-    SongCharter(const SongFeatures& features, Difficulty difficulty, const Manifest& manifest, OnnxGraphs& graphs,
+    SongCharter(const SongFeatures& features, const DifficultySpec& spec, const Manifest& manifest, OnnxGraphs& graphs,
                 GenerationContext& context, unsigned seed, const Continuation& part)
         : features(features),
-          difficulty(difficulty),
           manifest(manifest),
-          spec(manifest.difficulties[static_cast<std::size_t>(difficulty)]),
+          spec(spec),
           graphs(graphs),
           context(context),
           part(part),
@@ -196,7 +195,7 @@ private:
         const int promptBudget =
             manifest.windows.maxSequenceTokens - tokensPerInstant * static_cast<int>(frames.size()) - static_cast<int>(present.size());
         // The sequence's tokens that the decoder has not read yet.
-        std::vector<int> unread = promptTokens(manifest.tokens, chart.instants, windowStart, difficulty, promptBudget);
+        std::vector<int> unread = promptTokens(manifest.tokens, chart.instants, windowStart, spec.difficulty, promptBudget);
         unread.insert(unread.end(), present.begin(), present.end());
         DecoderCache cache;
 
@@ -238,7 +237,6 @@ private:
     }
 
     const SongFeatures& features;
-    Difficulty difficulty;
     const Manifest& manifest;
     const DifficultySpec& spec;
     OnnxGraphs& graphs;
@@ -255,10 +253,10 @@ private:
 
 }
 
-ChartedSong chartSong(const SongFeatures& features, Difficulty difficulty, const Manifest& manifest, OnnxGraphs& graphs,
+ChartedSong chartSong(const SongFeatures& features, const DifficultySpec& spec, const Manifest& manifest, OnnxGraphs& graphs,
                       GenerationContext& context, unsigned seed, const std::optional<Continuation>& continuation) {
     const Continuation part = continuation.value_or(wholeSong(features.frameCount));
-    return SongCharter(features, difficulty, manifest, graphs, context, seed, part).run();
+    return SongCharter(features, spec, manifest, graphs, context, seed, part).run();
 }
 
 }

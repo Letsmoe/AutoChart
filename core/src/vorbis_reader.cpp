@@ -5,6 +5,7 @@
 #include <vorbis/vorbisfile.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <limits>
 
 namespace autochart {
@@ -12,10 +13,23 @@ namespace {
 
 constexpr int samplesPerRead = 4096;
 
+std::FILE* openForReading(const std::filesystem::path& path) {
+#ifdef _WIN32
+    return _wfopen(path.c_str(), L"rb");
+#else
+    return std::fopen(path.c_str(), "rb");
+#endif
+}
+
 class VorbisFile {
 public:
     explicit VorbisFile(const std::filesystem::path& path) {
-        if (ov_fopen(path.c_str(), &file) != 0) {
+        std::FILE* opened = openForReading(path);
+        if (opened == nullptr) {
+            throw UserError("This file could not be read as audio.");
+        }
+        if (ov_open_callbacks(opened, &file, nullptr, 0, OV_CALLBACKS_DEFAULT) != 0) {
+            std::fclose(opened);
             throw UserError("This file could not be read as audio.");
         }
     }

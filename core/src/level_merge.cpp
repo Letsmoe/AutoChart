@@ -2,6 +2,7 @@
 
 #include "autochart/errors.hpp"
 #include "autochart/level_archive.hpp"
+#include "autochart/path_text.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -82,7 +83,7 @@ MergeableLevel readMergeable(const std::filesystem::path& folder) {
         .songAuthorName = info.at("_songAuthorName").get<std::string>(),
         .beatsPerMinute = info.at("_beatsPerMinute").get<double>(),
         .songTimeOffset = info.at("_songTimeOffset").get<double>(),
-        .songSamples = songSamples(folder / info.at("_songFilename").get<std::string>()),
+        .songSamples = songSamples(folder / utf8Path(info.at("_songFilename").get<std::string>())),
         .difficulties = {},
     };
     for (const Json& chart : chartsOf(info)) {
@@ -111,11 +112,11 @@ void moveEntry(Json& chart, const char* indexKey, const Json& from, Json& to) {
 }
 
 void copyChart(const std::string& fileName, const std::filesystem::path& folder, const std::filesystem::path& destination) {
-    const bool isPlainName = fileName == std::filesystem::path(fileName).filename().string();
-    if (!isPlainName || std::filesystem::exists(destination / fileName)) {
+    const std::filesystem::path file = utf8Path(fileName);
+    if (file != file.filename() || std::filesystem::exists(destination / file)) {
         throw notMergeable();
     }
-    std::filesystem::copy_file(folder / fileName, destination / fileName);
+    std::filesystem::copy_file(folder / file, destination / file);
 }
 
 void addCharts(Json& merged, const std::filesystem::path& folder, const std::filesystem::path& destination) {

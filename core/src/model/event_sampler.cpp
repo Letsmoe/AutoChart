@@ -1,8 +1,11 @@
 #include "model/event_sampler.hpp"
 
+#include "autochart/weighted_draw.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <numeric>
+#include <utility>
 
 namespace autochart {
 
@@ -55,7 +58,7 @@ int EventSampler::draw(std::span<const float> slotScores, int slot, float favour
     for (float score : scores) {
         weights.push_back(std::exp((score - best) / spec.temperature));
     }
-    return possible[std::discrete_distribution<std::size_t>(weights.begin(), weights.end())(random)];
+    return possible[weightedDraw(std::move(weights), random)];
 }
 
 }

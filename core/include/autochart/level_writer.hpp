@@ -7,6 +7,7 @@
 #include "autochart/stage_colors.hpp"
 
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -35,9 +36,12 @@ struct DifficultyChart {
     // One per instant.
     std::vector<double> instantBeats;
     ChartExtras extras;
+    // What the chart was asked to have, if not the difficulty's own.
+    std::optional<double> instantsPerSecond{};
 };
 
 double noteJumpSpeed(Difficulty difficulty);
+double noteJumpSpeedAt(double density);
 
 // Writes Info.dat and one v3 difficulty file per chart into an existing folder. All charts share the lights.
 void writeLevelFiles(const std::filesystem::path& folder, const LevelInfo& info, const std::vector<DifficultyChart>& charts,

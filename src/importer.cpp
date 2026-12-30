@@ -1,6 +1,7 @@
 #include "importer.hpp"
 
 #include "autochart/chart_seed.hpp"
+#include "autochart/density.hpp"
 #include "autochart/generation.hpp"
 #include "autochart/level_writer.hpp"
 #include "autochart/song_library.hpp"
@@ -10,6 +11,7 @@
 #include "main.hpp"
 #include "menu.hpp"
 #include "paths.hpp"
+#include "storage.hpp"
 #include "thermal_status.hpp"
 
 #include "bsml/shared/BSML/MainThreadScheduler.hpp"
@@ -27,7 +29,6 @@ namespace {
 
 // More threads barely make one difficulty faster, and the game needs its cores.
 constexpr int threadCount = 2;
-constexpr std::uintmax_t minFreeBytes = 1'000'000'000;
 // Android's "severe": from here on it slows the headset down noticeably.
 constexpr int hotThermalStatus = 3;
 constexpr float coolDownSeconds = 60;
@@ -48,7 +49,8 @@ std::size_t importSong(const std::filesystem::path& song, const LevelSettings& s
         .songPath = song,
         .charts = {.difficulties = {settings.difficulty},
                    .extras = settings.extras,
-                   .seed = seedLike(levelFolder.parent_path(), song, settings.difficulty)},
+                   .seed = seedLike(levelFolder.parent_path(), song, settings),
+                   .densities = sameDensity({settings.difficulty}, settings.instantsPerSecond)},
         .levelFolder = temporaryDirectory / "level",
         .coverPath = cover,
         .coverPixels = coverPixels(cover),
@@ -87,9 +89,18 @@ std::string savedLine(const std::filesystem::path& setting) {
     return line;
 }
 
+std::optional<double> savedDensity() {
+    double density = 0;
+    if (std::ifstream(paths::densitySetting) >> density) {
+        return std::clamp(density, minDensity, maxDensity);
+    }
+    return std::nullopt;
+}
+
 LevelSettings savedSettings() {
     return LevelSettings{
         .difficulty = savedDifficulty(),
+        .instantsPerSecond = savedDensity(),
         .extras = switchesWithout(savedLine(paths::withoutSetting)),
         .stage = stageNamed(savedLine(paths::stageSetting)),
     };
@@ -97,6 +108,10 @@ LevelSettings savedSettings() {
 
 void saveSettings(const LevelSettings& settings) {
     std::ofstream(paths::difficultySetting) << difficultyName(settings.difficulty);
+    std::ofstream densityFile(paths::densitySetting);
+    if (settings.instantsPerSecond) {
+        densityFile << *settings.instantsPerSecond;
+    }
     std::ofstream(paths::withoutSetting) << switchedOff(settings.extras);
     std::ofstream stageFile(paths::stageSetting);
     if (settings.stage) {
@@ -107,12 +122,6 @@ void saveSettings(const LevelSettings& settings) {
 bool isMainMenuOpen() {
     auto* mainFlow = BSML::Helpers::GetMainFlowCoordinator();
     return mainFlow && mainFlow->_mainMenuViewController && mainFlow->_mainMenuViewController->get_isActiveAndEnabled();
-}
-
-bool hasFreeStorage(const std::filesystem::path& folder) {
-    std::error_code failure;
-    const std::filesystem::space_info space = std::filesystem::space(folder, failure);
-    return failure || space.available >= minFreeBytes;
 }
 
 bool isHeadsetHot() {
@@ -154,6 +163,7 @@ void Importer::resume() {
 
 void Importer::pause() {
     isPaused = true;
+    isChoosing = false;
     // The time until the queue goes on is not the generator's.
     requestedAt.reset();
     JobRunner::instance().cancel();
@@ -165,6 +175,7 @@ void Importer::loadAddedLevel() {
 }
 
 void Importer::importNow(const std::filesystem::path& song) {
+    isChoosing = false;
     queue.request(song);
     requestedAt = Clock::now();
     // The running import goes back to waiting and the requested one follows.
@@ -180,6 +191,7 @@ void Importer::skipCurrent() {
 
 void Importer::setSettings(const LevelSettings& settings) {
     wantedSettings = settings;
+    isChoosing = true;
     saveSettings(settings);
     if (isImporting()) {
         JobRunner::instance().cancel();
@@ -240,7 +252,7 @@ void Importer::continueQueue() {
         return;
     }
     const std::optional<std::filesystem::path> song = queue.next();
-    if (!song) {
+    if (!song || (isChoosing && !queue.isRequested(*song))) {
         return;
     }
     if (findObstacle(queue.isRequested(*song))) {
@@ -283,12 +295,12 @@ void Importer::awaitLoading(const FinishedLevel& level) {
 }
 
 void Importer::findNewSongs() {
-    queue.setSongs(findSongs({paths::songDirectory, paths::musicDirectory}));
+    queue.setSongs(findSongs(paths::songFolders()));
     logger.info("Found {} songs", queue.entries().size());
 }
 
 void Importer::findAccountLevels() {
-    queue.setAccountLevels(accountLevels(paths::dataDirectory, levelsRoot, importedLevelNames(paths::importJournal)));
+    queue.setAccountLevels(accountLevels(paths::siteDirectory, levelsRoot, importedLevelNames(paths::importJournal)));
 }
 
 bool Importer::findObstacle(bool isRequested) {
@@ -315,10 +327,10 @@ void Importer::waitToCoolDown() {
 }
 
 void Importer::finish(const FinishedLevel& level, JobOutcome outcome, const std::string& text) {
-    applyOutcome(level.song, outcome, text);
     if (outcome != JobOutcome::Cancelled || isSkipping) {
         stopWaitingFor(level.song);
     }
+    applyOutcome(level.song, outcome, text);
     queue.setSettings(wantedSettings);
     loadWhileInMenu();
     if (outcome == JobOutcome::Succeeded) {
