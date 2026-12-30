@@ -23,9 +23,11 @@ ones, and at a drop three sets of blades fly in and spin inside circling rings (
 flash limit counts its edges, chevron, lasers and blades; small lamps that light up in a wave are not counted. The
 other newer stages have other lamps and would each need a show of their own.
 
-**Colours:** the stage takes the strongest colours of the song's cover, with a second pair for the peaks. Covers
-that are all but grey, and songs with the mod's own cover, keep the usual red and blue. Notes and sabers have the
-stage's first two colours, moved apart if they are too alike to tell the hands apart; walls stay red. The colours are part of the level (`_colorSchemes` in `Info.dat`), so they
+**Colours:** the stage and the notes take their colours from the song's cover (`core/src/stage_colors.cpp`). The
+strongest one leads the lights, with a second pair for the peaks, and is always on one hand. The other hand gets the
+strongest colour that cannot be mixed up with it, or blue, pink or orange if the cover has none. Covers that are all but
+grey, and songs with the mod's own cover, get the pink and blue of AutoChart. Walls stay red.
+The colours are part of the level (`_colorSchemes` in `Info.dat`), so they
 do not depend on where it is started from. The player's own **override environment** and **override colours**
 settings are meant to win over the level's.
 

@@ -352,7 +352,7 @@ TEST(inspectionWritesChartsAndWhatTheyAreBasedOn) {
     const nlohmann::json song = readJson(folder / "inspection.json");
     CHECK(song["durationSeconds"] == 12 && !song["modelVersion"].get<std::string>().empty());
     CHECK(std::filesystem::file_size(folder / "spectrogram.bin") == 1201 * 80);
-    CHECK(stageNamed(song["stage"].get<std::string>()) && song["stageColors"]["second"][1] == 1);
+    CHECK(stageNamed(song["stage"].get<std::string>()) && song["stageColors"]["first"][1] == 1);
     CHECK(song["parts"].back()["endSeconds"] == 12.01);
     CHECK(!song["lightShows"]["Normal"].empty() && !song["groupShows"]["Normal"].empty());
     for (Difficulty difficulty : allDifficulties) {

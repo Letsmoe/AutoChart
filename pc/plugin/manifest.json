@@ -4,7 +4,7 @@
   "name": "AutoChart",
   "author": "Letsmoe",
   "description": "Turns any song into a level.",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "gameVersion": "1.47.0",
   "dependsOn": {
     "BSIPA": "^4.3.8",

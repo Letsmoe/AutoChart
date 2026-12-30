@@ -166,7 +166,9 @@ Json stageColorsJson(const StageColors& colors) {
     return Json{{"first", colorJson(colors.first)},
                 {"second", colorJson(colors.second)},
                 {"firstAtPeaks", colorJson(colors.firstAtPeaks)},
-                {"secondAtPeaks", colorJson(colors.secondAtPeaks)}};
+                {"secondAtPeaks", colorJson(colors.secondAtPeaks)},
+                {"left", colorJson(colors.hands.left)},
+                {"right", colorJson(colors.hands.right)}};
 }
 
 Json chartJson(const ModelChart& chart, Difficulty difficulty, const Json& lights) {
